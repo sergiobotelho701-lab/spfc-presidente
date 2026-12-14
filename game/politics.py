@@ -297,76 +297,119 @@ def simulate_cd_vote(
     procedure: str = "nominal",
     invert_support: bool = False,
 ) -> dict:
-    """Simula votação NOMINAL de cada um dos 260 conselheiros do Conselho Deliberativo (Art. 58-61)."""
+    """Simula votação NOMINAL de cada um dos 260 conselheiros do Conselho Deliberativo (Art. 58-61).
+
+    Diferencia explicitamente:
+      - 'Sim' (Favorável — verde)
+      - 'Não' (Contrário — vermelho)
+      - 'Abstenção' (Abstenção / Ausente / Impedido — cinza/âmbar)
+    Guarda `seat_votes` (mapa id->voto) e `last_cd_vote` para visualização imediata no Hemiciclo.
+    """
     pol = state["politics"]
     st = state["statute"]
     faction_weights = faction_weights or {}
-    fac_map = {f["id"]: f["name"] for f in pol["factions"]}
-    fac_stats = {f["id"]: {"faction": f["name"], "seats": 0, "present": 0, "yes": 0, "no": 0} for f in pol["factions"]}
+    fac_stats = {
+        f["id"]: {"faction": f["name"], "seats": 0, "present": 0, "yes": 0, "no": 0, "abstain": 0}
+        for f in pol["factions"]
+    }
 
     total_yes = 0
     total_no = 0
-    total_abs = 0
+    total_abstain = 0
+    total_absent = 0
+    seat_votes: dict[str, str] = {}
 
     for c in pol["councilors"]:
         fid = c["faction"]
-        fac_stats[fid]["seats"] += 1
+        if fid in fac_stats:
+            fac_stats[fid]["seats"] += 1
 
         # Impedimento estatutário (Art. 72 § único): Diretoria Eleita não vota em matéria de interesse próprio
         if c["role"] in ("Presidente Eleito", "Vice-Presidente Eleito"):
-            c["last_vote"] = "Impedido"
-            total_abs += 1
+            c["last_vote"] = "Abstenção"
+            seat_votes[str(c["id"])] = "Abstenção"
+            total_abstain += 1
+            if fid in fac_stats:
+                fac_stats[fid]["abstain"] += 1
             continue
 
         # Presença individual (vitalícios muito idosos faltam ligeiramente mais)
-        attend_prob = 0.90 if c["type"] == "eleito" else (0.83 if c["age"] >= 70 else 0.89)
+        attend_prob = 0.91 if c["type"] == "eleito" else (0.85 if c["age"] >= 70 else 0.90)
         if random.random() > attend_prob:
-            c["last_vote"] = "Ausente"
-            total_abs += 1
+            c["last_vote"] = "Abstenção"
+            seat_votes[str(c["id"])] = "Abstenção"
+            total_abstain += 1
+            total_absent += 1
+            if fid in fac_stats:
+                fac_stats[fid]["abstain"] += 1
             continue
 
-        fac_stats[fid]["present"] += 1
+        if fid in fac_stats:
+            fac_stats[fid]["present"] += 1
+
         sup = (100.0 - c["support"]) if invert_support else c["support"]
-        # Vitalícios tendem a ser um pouco mais cautelosos em mudanças bruscas
         vital_mod = -4.0 if (c["type"] == "vitalicio" and quorum_type == "qualificado_75") else 0.0
         prob = sup + faction_weights.get(fid, 0.0) + merit_bonus + vital_mod
         prob = max(4.0, min(96.0, prob))
 
+        # Abstenção explícita em plenário (maior quando o conselheiro está dividido entre 42% e 58%)
+        abstain_prob = 0.09 if 42.0 <= prob <= 58.0 else 0.035
+        if random.random() < abstain_prob:
+            c["last_vote"] = "Abstenção"
+            seat_votes[str(c["id"])] = "Abstenção"
+            total_abstain += 1
+            if fid in fac_stats:
+                fac_stats[fid]["abstain"] += 1
+            continue
+
         if random.uniform(0, 100) <= prob:
             c["last_vote"] = "Sim"
+            seat_votes[str(c["id"])] = "Sim"
             total_yes += 1
-            fac_stats[fid]["yes"] += 1
+            if fid in fac_stats:
+                fac_stats[fid]["yes"] += 1
         else:
             c["last_vote"] = "Não"
+            seat_votes[str(c["id"])] = "Não"
             total_no += 1
-            fac_stats[fid]["no"] += 1
+            if fid in fac_stats:
+                fac_stats[fid]["no"] += 1
 
-    present_total = total_yes + total_no
-    needed = statute.required_votes_cd(st, quorum_type, present=present_total)
+    valid_votes = total_yes + total_no
+    needed = statute.required_votes_cd(st, quorum_type, present=max(1, valid_votes))
     approved = total_yes >= needed
+    total_seats = statute.cd_total_seats(st)
 
     quorum_labels = {
-        "simples": f"Maioria simples ({needed} de {present_total} presentes)",
-        "absoluta": f"Maioria absoluta ({needed} de {statute.cd_total_seats(st)} membros)",
-        "dois_tercos": f"Quórum de 2/3 ({needed} de {statute.cd_total_seats(st)} membros)",
-        "qualificado_75": f"Quórum qualificado 75% ({needed} de {statute.cd_total_seats(st)} membros)",
+        "simples": f"Maioria simples ({needed} de {valid_votes} votos válidos)",
+        "absoluta": f"Maioria absoluta ({needed} de {total_seats} membros)",
+        "dois_tercos": f"Quórum de 2/3 ({needed} de {total_seats} membros)",
+        "qualificado_75": f"Quórum qualificado 75% ({needed} de {total_seats} membros)",
     }
 
     res = {
+        "id": f"vote_{state['date']}_{len(pol.get('vote_log', [])) + 1}",
         "orgao": "Conselho Deliberativo",
         "date": state["date"],
         "title": title,
         "procedure": procedure,
         "yes": total_yes,
         "no": total_no,
-        "absent": total_abs,
+        "abstain": total_abstain,
+        "absent": total_abstain,  # compatibilidade v6
+        "absent_only": total_absent,
         "needed": needed,
+        "total_seats": total_seats,
+        "quorum_type": quorum_type,
         "quorum_label": quorum_labels.get(quorum_type, quorum_type),
         "approved": approved,
         "breakdown": list(fac_stats.values()),
+        "seat_votes": seat_votes,
     }
     pol["vote_log"].insert(0, res)
     pol["vote_log"] = pol["vote_log"][:25]
+    pol["last_cd_vote"] = {k: v for k, v in res.items() if k != "seat_votes"}
+    pol["last_cd_vote_id"] = res["id"]
     return res
 
 

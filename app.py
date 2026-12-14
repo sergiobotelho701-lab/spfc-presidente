@@ -1,14 +1,46 @@
-"""Servidor web local (Flask) v5 para o simulador Presidente Tricolor — SPFC."""
+"""Servidor web local (Flask) v7 para o simulador Presidente Tricolor — SPFC."""
 
 from flask import Flask, jsonify, render_template, request
-from game import commercial, data, engine, events, finance, football, politics, statute
+from game import (
+    commercial, data, engine, events, finance, football,
+    infrastructure, politics, refereeing, scout_system, statute,
+)
 
 app = Flask(__name__)
 
 STATE: dict = engine.load_game() or engine.new_game()
 
 
+def _normalize_continental_view(comp_obj: dict, is_primary: bool) -> dict:
+    if is_primary:
+        return {
+            "name": comp_obj.get("name", "Sul-Americana"),
+            "spfc_participating": True,
+            "spfc_alive": bool(comp_obj.get("spfc_alive", True)),
+            "phase": comp_obj.get("phase", "grupos"),
+            "group_tables": {"Grupo do São Paulo": football.sort_table(comp_obj.get("group_table", {}))},
+            "bracket": comp_obj.get("bracket", {}),
+            "ko_stages": comp_obj.get("ko_stages", ["Oitavas de Final", "Quartas de Final", "Semifinal", "Final"]),
+            "champion": comp_obj.get("champion"),
+        }
+    g_tables = {
+        gname: football.sort_table(gtbl)
+        for gname, gtbl in (comp_obj.get("groups") or {}).items()
+    }
+    return {
+        "name": comp_obj.get("name", "Libertadores"),
+        "spfc_participating": False,
+        "spfc_alive": False,
+        "phase": "finalizada" if comp_obj.get("champion") else ("mata_mata" if any(comp_obj.get("bracket", {}).values()) else "grupos"),
+        "group_tables": g_tables,
+        "bracket": comp_obj.get("bracket", {}),
+        "ko_stages": comp_obj.get("ko_stages", ["Oitavas de Final", "Quartas de Final", "Semifinal", "Final"]),
+        "champion": comp_obj.get("champion"),
+    }
+
+
 def _build_view_payload(state: dict) -> dict:
+    engine.ensure_v7_compat(state)
     fin = state["finance"]
     bsum = finance.budget_summary(state)
     beff = finance.budget_area_effects(state)
@@ -24,21 +56,47 @@ def _build_view_payload(state: dict) -> dict:
         if p is not None
     ]
 
+    fb = state["football"]
+    comps = fb["competitions"]
     nxt = football.get_next_fixture(state)
     upcoming = football.get_upcoming_fixtures(state, limit=6)
     model = football.compute_match_model(state, nxt)
+    next_ref = refereeing.get_or_assign_next_referee(state, nxt) if nxt else None
+
     br_table = football.sorted_brasileirao_table(state)
-    pau_table = football.sort_table(state["football"]["competitions"]["paulistao"]["table"])
-    cont_group = football.sort_table(state["football"]["competitions"]["continental"]["group_table"])
+    pau_table = football.sort_table(comps["paulistao"]["table"])
+    cont_group = football.sort_table(comps["continental"]["group_table"])
+    sb_table = football.sort_table(comps["serie_b"]["table"]) if "serie_b" in comps else []
+    sc_table = football.sort_table(comps["serie_c"]["table"]) if "serie_c" in comps else []
+    sd_groups = {
+        gname: football.sort_table(gtbl)
+        for gname, gtbl in (comps.get("serie_d", {}).get("groups") or {}).items()
+    }
+
+    # Ambas as competições continentais sempre disponíveis (Libertadores + Sul-Americana)
+    c_prim = comps["continental"]
+    c_sec = comps.get("continental_secondary")
+    if c_prim.get("name") == "Libertadores":
+        lib_view = _normalize_continental_view(c_prim, is_primary=True)
+        sula_view = _normalize_continental_view(c_sec, is_primary=False) if c_sec else None
+    else:
+        sula_view = _normalize_continental_view(c_prim, is_primary=True)
+        lib_view = _normalize_continental_view(c_sec, is_primary=False) if c_sec else None
+
     cal_events = football.get_calendar_events_for_season(state)
     com_totals = commercial.commercial_annual_totals(state)
-    scout_cap = football.scout_capacity(state)
+    scout_met = scout_system.compute_scout_metrics(state)
+    med_mods = football.compute_medical_modifiers(state)
+    infra_eff = infrastructure.compute_infrastructure_effects(state)
+    infra_projects_status = [
+        {**p, **infrastructure.evaluate_project_eligibility(state, p)}
+        for p in infrastructure.INFRA_PROJECTS
+    ]
 
-    fb = state["football"]
     att_list = fb.get("home_attendances", [])
     avg_att = int(sum(att_list) / len(att_list)) if att_list else 44200
-    sp_br = fb["competitions"]["brasileirao"]["table"]["São Paulo"]
-    sp_pau = fb["competitions"]["paulistao"]["table"]["São Paulo"]
+    sp_br = comps["brasileirao"]["table"]["São Paulo"]
+    sp_pau = comps["paulistao"]["table"]["São Paulo"]
 
     unread_msgs = sum(1 for m in state.get("messages", []) if m.get("status") == "pendente")
     blocking_tasks = engine.compute_blocking_tasks(state)
@@ -86,14 +144,24 @@ def _build_view_payload(state: dict) -> dict:
             "budget_summary": bsum,
             "budget_effects": beff,
             "commercial_totals": com_totals,
-            "scout_capacity": scout_cap,
+            "scout_capacity": scout_met["k_scout"],
+            "scout_metrics": scout_met,
+            "medical_modifiers": med_mods,
+            "infra_effects": infra_eff,
+            "infra_projects_status": infra_projects_status,
             "next_fixture": nxt,
+            "next_referee": next_ref,
             "upcoming_fixtures": upcoming,
             "calendar_events": cal_events,
             "match_model": {k: v for k, v in model.items() if k != "lineup"},
             "brasileirao_table": br_table,
+            "serie_b_table": sb_table,
+            "serie_c_table": sc_table,
+            "serie_d_groups": sd_groups,
             "paulistao_table": pau_table,
             "continental_group_table": cont_group,
+            "libertadores_view": lib_view,
+            "sul_americana_view": sula_view,
             "brasileirao_pos": football.get_brasileirao_position(state),
             "team_stats": {
                 "goals_for": sp_br["gp"] + sp_pau["gp"],
@@ -114,9 +182,14 @@ def _build_view_payload(state: dict) -> dict:
             "styles": football.TACTICS_STYLE,
             "mentalities": football.MENTALITIES,
             "exec_roles": data.EXEC_ROLES,
-            "coach_market": data.COACH_MARKET,
+            "coach_market": fb.get("coach_market", data.COACH_MARKET),
             "scout_chiefs": data.SCOUT_CHIEFS,
+            "medical_chiefs": data.MEDICAL_CHIEFS,
             "budget_specs": data.BUDGET_AREA_SPECS,
+            "scout_role_labels": scout_system.ROLE_LABELS,
+            "scout_specialty_labels": scout_system.SPECIALTY_LABELS,
+            "scout_personality_labels": scout_system.PERSONALITY_LABELS,
+            "paulistao_pots": data.PAULISTAO_POTS,
         },
     }
 
@@ -129,6 +202,23 @@ def index():
 @app.route("/api/state", methods=["GET"])
 def api_state():
     return jsonify(_build_view_payload(STATE))
+
+
+@app.route("/api/club/<path:club_name>", methods=["GET"])
+def api_club_profile(club_name: str):
+    prof = football.get_club_profile(STATE, club_name)
+    return jsonify({"ok": True, "club": prof})
+
+
+@app.route("/api/match/<int:match_id>", methods=["GET"])
+def api_match_report(match_id: int):
+    fb = STATE["football"]
+    rep = next((m for m in fb.get("match_reports", []) if int(m.get("match_id", -1)) == match_id), None)
+    if not rep and fb.get("last_match") and int(fb["last_match"].get("match_id", -1)) == match_id:
+        rep = fb["last_match"]
+    if not rep:
+        return jsonify({"ok": False, "error": "Relatório de partida não encontrado."}), 404
+    return jsonify({"ok": True, "report": rep})
 
 
 @app.route("/api/new_game", methods=["POST"])
@@ -151,16 +241,19 @@ def api_advance():
 @app.route("/api/event", methods=["POST"])
 def api_event():
     body = request.get_json(silent=True) or {}
+    prev_vote_id = STATE.get("politics", {}).get("last_cd_vote_id")
     notes = events.resolve_event(STATE, body.get("choice_id", ""))
     engine.save_game(STATE)
-    return jsonify({"ok": True, "messages": notes, "data": _build_view_payload(STATE)})
+    new_vote_id = STATE.get("politics", {}).get("last_cd_vote_id")
+    vote_res = STATE["politics"].get("last_cd_vote") if (new_vote_id and new_vote_id != prev_vote_id) else None
+    return jsonify({"ok": True, "messages": notes, "vote_result": vote_res, "data": _build_view_payload(STATE)})
 
 
 @app.route("/api/action", methods=["POST"])
 def api_action():
     body = request.get_json(silent=True) or {}
     kind = body.get("kind")
-    ok, msgs = False, ["Ação desconhecida."]
+    ok, msgs, vote_res = False, ["Ação desconhecida."], None
 
     if kind == "indicate_ca":
         ok, m = engine.action_indicate_independent_ca(STATE, body.get("name", "")); msgs = [m]
@@ -174,8 +267,17 @@ def api_action():
         ok, m = engine.action_political_articulate(STATE, body.get("faction", ""), body.get("mode", "reuniao")); msgs = [m]
     elif kind == "propose_reform":
         ok, m = engine.action_propose_reform(STATE, body.get("reform_id", "")); msgs = [m]
+    elif kind == "execute_reform_vote":
+        ok, msgs, vote_res = engine.action_execute_reform_vote(STATE)
+    elif kind == "withdraw_reform":
+        ok, m = engine.action_withdraw_reform(STATE); msgs = [m]
+    elif kind == "release_stale_blocking":
+        ok, m = engine.action_release_stale_blocking(STATE); msgs = [m]
     elif kind == "submit_annual_budget":
+        prev_vid = STATE.get("politics", {}).get("last_cd_vote_id")
         ok, msgs = engine.action_submit_annual_budget(STATE, body.get("areas", {}), float(body.get("sales_target", 180.0)))
+        if STATE.get("politics", {}).get("last_cd_vote_id") != prev_vid:
+            vote_res = STATE["politics"].get("last_cd_vote")
     elif kind == "set_extra_amort":
         ok, m = engine.action_set_extra_amort(STATE, float(body.get("value", 0))); msgs = [m]
     elif kind == "anticipate_fidc":
@@ -194,18 +296,62 @@ def api_action():
         ok, m = engine.action_defer_cabinet_event(STATE); msgs = [m]
     elif kind == "hire_scout_chief":
         ok, m = engine.action_hire_scout_chief(STATE, body.get("name", "")); msgs = [m]
+    elif kind == "hire_scout_member":
+        ok, m = engine.action_hire_scout_member(STATE, body.get("member_id", "")); msgs = [m]
+    elif kind == "fire_scout_member":
+        ok, m = engine.action_fire_scout_member(STATE, body.get("member_id", "")); msgs = [m]
+    elif kind == "update_club_plan":
+        ok, m = engine.action_update_club_plan(
+            STATE,
+            body.get("play_style_focus", "pressao_alta"),
+            body.get("age_profile", "equilibrado"),
+            body.get("market_focus", "sul_americano"),
+        ); msgs = [m]
     elif kind == "buy_player":
         ok, m = engine.action_buy_player(STATE, int(body.get("market_id", 0))); msgs = [m]
     elif kind == "respond_offer":
         ok, m = engine.action_respond_offer(STATE, int(body.get("offer_id", 0)), bool(body.get("accept", False))); msgs = [m]
     elif kind == "renegotiate_salary":
         ok, m = engine.action_renegotiate_salary(STATE, int(body.get("player_id", 0))); msgs = [m]
+    elif kind == "toggle_player_flag":
+        ok, m = engine.action_toggle_player_flag(STATE, int(body.get("player_id", 0)), body.get("flag", "")); msgs = [m]
+    elif kind == "terminate_unilateral":
+        ok, m = engine.action_terminate_unilateral(STATE, int(body.get("player_id", 0))); msgs = [m]
+    elif kind == "start_friendly_termination":
+        ok, m = engine.action_start_friendly_termination(STATE, int(body.get("player_id", 0))); msgs = [m]
+    elif kind == "confirm_friendly_termination":
+        ok, m = engine.action_confirm_friendly_termination(STATE, bool(body.get("confirm", False))); msgs = [m]
+    elif kind == "hire_medical_chief":
+        ok, m = engine.action_hire_medical_chief(STATE, body.get("name", "")); msgs = [m]
     elif kind == "hire_coach":
         ok, m = engine.action_hire_coach(STATE, body.get("name", "")); msgs = [m]
+    elif kind == "start_coach_negotiation":
+        ok, m = engine.action_start_coach_negotiation(STATE, body.get("name", "")); msgs = [m]
+    elif kind == "counter_coach_negotiation":
+        ok, m = engine.action_counter_coach_negotiation(
+            STATE,
+            float(body.get("salary_offer", 1.0)),
+            int(body.get("years_offer", 2)),
+            bool(body.get("accept_promises", True)),
+        ); msgs = [m]
+    elif kind == "finalize_coach_negotiation":
+        ok, m = engine.action_finalize_coach_negotiation(STATE); msgs = [m]
+    elif kind == "cancel_coach_negotiation":
+        ok, m = engine.action_cancel_coach_negotiation(STATE); msgs = [m]
+    elif kind == "complain_referee":
+        ok, m = engine.action_complain_referee(STATE, body.get("match_ref_id", ""), bool(body.get("request_veto", False))); msgs = [m]
+    elif kind == "start_infra_project":
+        ok, msgs, vote_res = engine.action_start_infra_project(STATE, body.get("project_id", ""))
+    elif kind == "maintain_infra":
+        ok, m = engine.action_maintain_infra(STATE, body.get("asset_id", "")); msgs = [m]
+    elif kind == "set_youth_directive":
+        ok, m = engine.action_set_youth_directive(STATE, body.get("mode", "autonomia")); msgs = [m]
+    elif kind == "renew_cotia_contract":
+        ok, m = engine.action_renew_cotia_contract(STATE, int(body.get("youth_id", 0))); msgs = [m]
     elif kind == "finance_op":
         ok, m = engine.action_finance_operation(STATE, body.get("op", "")); msgs = [m]
 
-    return jsonify({"ok": ok, "messages": msgs, "data": _build_view_payload(STATE)})
+    return jsonify({"ok": ok, "messages": msgs, "vote_result": vote_res, "data": _build_view_payload(STATE)})
 
 
 if __name__ == "__main__":

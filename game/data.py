@@ -124,28 +124,40 @@ EXEC_ROLES = {
 }
 
 EXEC_INITIAL = [
-    {"role": "financas", "name": "Ricardo Lemos Fagundes", "skill": 60, "salary": 0.11},
-    {"role": "juridico", "name": "Ana Beatriz Fontes", "skill": 64, "salary": 0.09},
-    {"role": "estadio", "name": "Cláudio Prates Moura", "skill": 66, "salary": 0.08},
+    {"role": "financas", "name": "Ricardo Lemos Fagundes", "skill": 60, "salary": 0.11, "perfil": "conservador"},
+    {"role": "juridico", "name": "Ana Beatriz Fontes", "skill": 64, "salary": 0.09, "perfil": "tecnico"},
+    {"role": "estadio", "name": "Cláudio Prates Moura", "skill": 66, "salary": 0.08, "perfil": "arrojado"},
 ]
-EXEC_PENDING = {"role": "futebol", "name": "Cícero Souza", "skill": 78, "salary": 0.17}
+EXEC_PENDING = {"role": "futebol", "name": "Cícero Souza", "skill": 78, "salary": 0.17, "perfil": "tecnico"}
 
 EXEC_CANDIDATES = [
-    {"role": "futebol", "name": "Alexandre Pinheiro Costa", "skill": 70, "salary": 0.13},
-    {"role": "futebol", "name": "Mauro Siqueira Lopes", "skill": 62, "salary": 0.09},
-    {"role": "financas", "name": "Juliana Reis Matarazzo", "skill": 82, "salary": 0.16},
-    {"role": "financas", "name": "Paulo Henrique Ishikawa", "skill": 72, "salary": 0.12},
-    {"role": "comercial", "name": "Renata Sallum Prado", "skill": 80, "salary": 0.14},
-    {"role": "comercial", "name": "Diego Martins Arruda", "skill": 68, "salary": 0.10},
-    {"role": "juridico", "name": "Fábio Castanho Leal", "skill": 76, "salary": 0.11},
-    {"role": "estadio", "name": "Carolina Weiss Amaral", "skill": 79, "salary": 0.12},
-    {"role": "base", "name": "Edson Ramalho Pires", "skill": 77, "salary": 0.10},
-    {"role": "base", "name": "Wagner Lisboa Freitas", "skill": 66, "salary": 0.07},
-    {"role": "compliance", "name": "Tatiana Brugnolo Assis", "skill": 80, "salary": 0.11},
-    {"role": "compliance", "name": "Vinícius Coelho Dantas", "skill": 68, "salary": 0.08},
+    {"role": "futebol", "name": "Alexandre Pinheiro Costa", "skill": 70, "salary": 0.13, "perfil": "arrojado"},
+    {"role": "futebol", "name": "Mauro Siqueira Lopes", "skill": 62, "salary": 0.09, "perfil": "politico"},
+    {"role": "financas", "name": "Juliana Reis Matarazzo", "skill": 82, "salary": 0.16, "perfil": "conservador"},
+    {"role": "financas", "name": "Paulo Henrique Ishikawa", "skill": 72, "salary": 0.12, "perfil": "tecnico"},
+    {"role": "comercial", "name": "Renata Sallum Prado", "skill": 80, "salary": 0.14, "perfil": "arrojado"},
+    {"role": "comercial", "name": "Diego Martins Arruda", "skill": 68, "salary": 0.10, "perfil": "politico"},
+    {"role": "juridico", "name": "Fábio Castanho Leal", "skill": 76, "salary": 0.11, "perfil": "tecnico"},
+    {"role": "estadio", "name": "Carolina Weiss Amaral", "skill": 79, "salary": 0.12, "perfil": "arrojado"},
+    {"role": "base", "name": "Edson Ramalho Pires", "skill": 77, "salary": 0.10, "perfil": "tecnico"},
+    {"role": "base", "name": "Wagner Lisboa Freitas", "skill": 66, "salary": 0.07, "perfil": "conservador"},
+    {"role": "compliance", "name": "Tatiana Brugnolo Assis", "skill": 80, "salary": 0.11, "perfil": "conservador"},
+    {"role": "compliance", "name": "Vinícius Coelho Dantas", "skill": 68, "salary": 0.08, "perfil": "tecnico"},
 ]
 
-# ---------------------------------------------------------------- Chefes de Scout (departamento de mercado)
+# ---------------------------------------------------------------- Chefes do Departamento Médico (REFFIS Plus)
+MEDICAL_CHIEFS = [
+    {"name": "Dr. Felipe Rezende", "skill": 64, "salary": 0.06, "specialty": "Fisiologia Clínica Tradicional",
+     "bio": "Protocolo conservador e estável; reduz levemente recaídas, mas recuperação padrão."},
+    {"name": "Dr. Marcelo Guedes", "skill": 76, "salary": 0.10, "specialty": "Prevenção Muscular & Controle de Carga",
+     "bio": "Forte integração com GPS e termografia; corta significativamente lesões musculares em sequências curtas."},
+    {"name": "Dra. Camila Okamoto", "skill": 86, "salary": 0.15, "specialty": "Medicina Esportiva de Alta Performance (REFFIS Elite)",
+     "bio": "Referência internacional em biomecânica e recuperação acelerada; máxima redução de risco e tempo no DM."},
+    {"name": "Dr. Rodrigo Peixoto", "skill": 71, "salary": 0.08, "specialty": "Reabilitação Acelerada Pós-Trauma",
+     "bio": "Especialista em encurtar o tempo de retorno de entorses e cirurgias ligamentares."},
+]
+
+# ---------------------------------------------------------------- Chefes de Scout (legado + semente multidisciplinar)
 SCOUT_CHIEFS = [
     {"name": "Renato Vasconcelos", "skill": 56, "salary": 0.05, "specialty": "Mercado Nacional (Séries A e B)", "bio": "Rede tradicional no Brasil; relatórios simples, margem de erro maior em talentos sul-americanos."},
     {"name": "Matías Domínguez (ARG)", "skill": 72, "salary": 0.09, "specialty": "América do Sul e Sub-23", "bio": "Forte captação na Argentina, Uruguai e Colômbia; boa taxa de acerto em jogadores de revenda."},
@@ -262,7 +274,7 @@ COACH_MARKET = [
     },
 ]
 
-# ---------------------------------------------------------------- Clubes, forças e estilos
+# ---------------------------------------------------------------- Clubes, Pirâmide Nacional (Séries A/B/C/D) e Potes
 SERIE_A = {
     "Flamengo": 82, "Palmeiras": 81, "Cruzeiro": 77, "Botafogo": 76, "Atlético-MG": 74,
     "Bahia": 74, "Fluminense": 74, "Corinthians": 73, "Internacional": 73, "Grêmio": 72,
@@ -281,12 +293,42 @@ SERIE_B = {
     "Sport": 68, "Ceará": 68, "Juventude": 66, "Goiás": 66, "América-MG": 66, "Cuiabá": 65,
     "Novorizontino": 66, "Chapecoense": 64, "Avaí": 64, "Criciúma": 65, "Ponte Preta": 63,
     "CRB": 63, "Vila Nova": 62, "Operário-PR": 62, "Atlético-GO": 64, "Paysandu": 62,
-    "Athletic-MG": 61, "Botafogo-SP": 61, "Ferroviária": 61,
+    "Athletic-MG": 61, "Botafogo-SP": 61, "Ferroviária": 61, "Amazonas": 61,
+}
+SERIE_C = {
+    "Guarani": 60, "Náutico": 60, "Londrina": 60, "São Bernardo": 60, "Figueirense": 59,
+    "Ypiranga-RS": 59, "ABC": 59, "CSA": 59, "Botafogo-PB": 59, "Tombense": 58,
+    "Brusque": 59, "Ituano": 58, "Volta Redonda": 59, "Confiança": 58, "Caxias": 58,
+    "Floresta": 57, "Maringá": 58, "Retrô": 58, "Anápolis": 57, "Itabaiana": 57,
+}
+SERIE_D = {
+    "Santa Cruz": 57, "Portuguesa": 59, "Paraná Clube": 56, "América-RN": 57, "Treze": 56,
+    "Brasiliense": 56, "Joinville": 56, "Inter de Limeira": 57, "Santo André": 56, "Água Santa": 57,
+    "Ferroviário": 56, "ASA": 55, "River-PI": 55, "Manaus": 56, "Sampaio Corrêa": 57,
+    "Aparecidense": 56, "São José-RS": 56, "Pouso Alegre": 55, "Nova Iguaçu": 57, "Portuguesa-RJ": 56,
+    "Sergipe": 55, "Juazeirense": 55, "Altos": 55, "Maranhão": 55, "Sousa": 55,
+    "Cianorte": 55, "Cascavel": 55, "Hercílio Luz": 55, "Avenida": 54, "Mixto": 54,
+    "Gama": 55, "Ceilândia": 55,
+}
+REGIONAL_ASCENDING_POOL = {
+    "Velo Clube": 57, "Capivariano": 56, "Noroeste": 56, "XV de Piracicaba": 55, "Oeste": 55,
+    "Bangu": 54, "Madureira": 54, "Boavista-RJ": 55, "Caldense": 54, "Villa Nova-MG": 54,
+    "Uberlândia": 55, "Democrata-GV": 54, "Brasil de Pelotas": 55, "Novo Hamburgo": 54,
+    "Marcílio Dias": 54, "Barra-SC": 55, "Azuriz": 55, "Operário-MT": 54, "Iguatu": 54,
+    "Moto Club": 54, "Tuna Luso": 54, "Águia de Marabá": 54, "Lagarto": 54, "Jacuipense": 55,
+    "Atlético-BA": 54, "Central-PE": 54, "Potiguar": 53, "Rio Branco-ES": 54,
 }
 PAULISTAO = {
     "Palmeiras": 81, "Corinthians": 73, "Santos": 71, "Red Bull Bragantino": 71, "Mirassol": 72,
     "Novorizontino": 66, "Ponte Preta": 63, "Guarani": 60, "Botafogo-SP": 61, "Portuguesa": 59,
     "São Bernardo": 60, "Velo Clube": 57, "Capivariano": 56, "Noroeste": 56, "Ferroviária": 61,
+}
+# 4 Potes oficiais do Paulistão (Formato Suíço / Potes — 8 rodadas; Pote 1 joga os 3 clássicos obrigatoriamente!)
+PAULISTAO_POTS = {
+    "Pote 1 (Grandes)": ["São Paulo", "Palmeiras", "Corinthians", "Santos"],
+    "Pote 2": ["Red Bull Bragantino", "Mirassol", "Novorizontino", "Ponte Preta"],
+    "Pote 3": ["Ferroviária", "Botafogo-SP", "Guarani", "São Bernardo"],
+    "Pote 4": ["Portuguesa", "Velo Clube", "Capivariano", "Noroeste"],
 }
 COPA_BR_POOL = dict(list(SERIE_A.items()) + list(SERIE_B.items()))
 SULAMERICANA_POOL = {

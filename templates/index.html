@@ -60,6 +60,10 @@
         <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M3 19h18v2H3v-2zm2-2V9h3v8H5zm5 0V5h3v12h-3zm5 0v-6h3v6h-3z"/></svg></span>
         <span>Finanças &amp; Orçamento</span>
       </button>
+      <button class="sb-item" data-screen="infraestrutura">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M4 10c0-3.3 3.6-6 8-6s8 2.7 8 6v8h-3v-5H7v5H4v-8zm3-1h10c-.6-1.8-2.6-3-5-3s-4.4 1.2-5 3zm2 6h6v3H9v-3z"/></svg></span>
+        <span>Infraestrutura</span>
+      </button>
 
       <div class="sb-sep">Futebol</div>
       <button class="sb-item" data-screen="elenco">
@@ -143,7 +147,7 @@
       <h3>Empossar Nova Chapa Presidencial (2027)</h3>
       <button class="icon-close" onclick="closeNewGame()">✕</button>
     </div>
-    <p class="muted">Você inicia em janeiro de 2027 sob o Estatuto Social vigente do São Paulo FC, com 260 conselheiros no parlamento, calendário completo e Scout ativo.</p>
+    <p class="muted">Você inicia em janeiro de 2027 sob o Estatuto Social vigente do São Paulo FC, com 260 conselheiros no parlamento, pirâmide nacional completa (Séries A–D), Infraestrutura e Scout multidisciplinar.</p>
     <div class="field">
       <label for="in-pres">Presidente Eleito</label>
       <input type="text" id="in-pres" value="Marcelo Portugal Gouvêa" />
@@ -159,9 +163,34 @@
   </div>
 </div>
 
-<!-- MODAL EVENTO DE GABINETE (DILEMAS ESTRATÉGICOS v6) -->
+<!-- MODAL EVENTO DE GABINETE — DOSSIÊ PRESIDENCIAL (v7) -->
 <div class="modal-backdrop" id="modal-cabinet">
   <div class="modal-card cabinet-modal-card" id="cabinet-modal-body"></div>
+</div>
+
+<!-- MODAL FICHA DE CLUBE (HIPERCONECTIVIDADE FM) -->
+<div class="modal-backdrop" id="modal-club">
+  <div class="modal-card fm-wide-modal" id="club-modal-body"></div>
+</div>
+
+<!-- MODAL RELATÓRIO COMPLETO DE PARTIDA -->
+<div class="modal-backdrop" id="modal-match">
+  <div class="modal-card fm-wide-modal" id="match-modal-body"></div>
+</div>
+
+<!-- MODAL GESTÃO ATIVA DE ATLETA (LISTAS, RESCISÕES, DISCIPLINA) -->
+<div class="modal-backdrop" id="modal-player">
+  <div class="modal-card fm-med-modal" id="player-modal-body"></div>
+</div>
+
+<!-- MODAL SESSÃO DE VOTAÇÃO NO HEMICICLO (260 CADEIRAS) -->
+<div class="modal-backdrop" id="modal-vote">
+  <div class="modal-card fm-wide-modal" id="vote-modal-body"></div>
+</div>
+
+<!-- MODAL NEGOCIAÇÃO CONTRATUAL COM TREINADOR -->
+<div class="modal-backdrop" id="modal-coach-neg">
+  <div class="modal-card fm-med-modal" id="coach-neg-modal-body"></div>
 </div>
 
 <script src="/static/js/app.js"></script>

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PRESIDENTE TRICOLOR v6 — Frontend SPA estilo Football Manager 24
+   PRESIDENTE TRICOLOR v7 — Frontend SPA estilo Football Manager 24
    ========================================================================== */
 
 let DATA = null;
@@ -21,9 +21,19 @@ let FIN_COMP_MODE = "receitas";   // "receitas" | "despesas" no donut interativo
 let FIN_BUD_MODE = "areas";       // "areas" | "execucao" no bloco de orçamento
 let HIGHLIGHT_TARGET = null;      // data-dl alvo para destaque pós-deep-link
 let LAST_CABINET_SHOWN_ID = null; // controla abertura automática única do modal de Gabinete
+let CABINET_SELECTED_OPT_ID = null; // opção selecionada no Dossiê Presidencial (v7)
+let ACTIVE_PLAYER_MODAL_ID = null;  // ID do atleta aberto no modal de Gestão Ativa
 
 const MONTHS_PT = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
 const MONTHS_FULL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+
+const CAB_CAT_LABELS = {
+  FINANCAS: "FINANÇAS",
+  POLITICA: "POLÍTICA",
+  FUTEBOL: "FUTEBOL",
+  COMERCIAL: "COMERCIAL",
+  IMPRENSA: "IMPRENSA",
+};
 
 const SCREEN_META = {
   home: { title: "Início", tabs: [["resumo", "Visão Geral"], ["noticias", "Bastidores & Diário"]] },
@@ -41,11 +51,43 @@ const SCREEN_META = {
       ["glossario", "Glossário & Regras"],
     ],
   },
-  elenco: { title: "Elenco Profissional", tabs: [["plantel", "Plantel & Intangível"], ["dm", "Físico & DM"]] },
-  tecnico: { title: "Técnico & Tática", tabs: [["plano", "Tática do Treinador & Probabilidades"], ["ultimo", "Último Jogo"], ["mercado_tec", "Trocar Treinador"]] },
-  competicoes: { title: "Competições", tabs: [["brasileirao", "Brasileirão"], ["paulistao", "Paulistão"], ["copa_brasil", "Copa do Brasil"], ["continental", "Continental"], ["arquivo", "Arquivo Histórico"]] },
-  mercado: { title: "Mercado & Scout", tabs: [["scout", "Relatório Mensal do Scout"], ["chefe", "Departamento de Scout"], ["propostas", "Propostas de Venda"]] },
-  cotia: { title: "Base de Cotia", tabs: [["academia", "Safra Sub-20 & Promoções"]] },
+  infraestrutura: {
+    title: "Infraestrutura do Clube",
+    tabs: [["ativos", "MorumBIS, CT & Cotia"], ["obras", "Projetos & Megaobras"]],
+  },
+  elenco: { title: "Elenco Profissional", tabs: [["plantel", "Plantel & Gestão Ativa"], ["dm", "Departamento Médico (DM)"]] },
+  tecnico: {
+    title: "Técnico & Tática",
+    tabs: [
+      ["plano", "Tática & Probabilidades"],
+      ["ultimo", "Último Jogo"],
+      ["arbitragem", "Arbitragem & CBF"],
+      ["mercado_tec", "Mercado de Treinadores"],
+    ],
+  },
+  competicoes: {
+    title: "Competições",
+    tabs: [
+      ["brasileirao", "Brasileirão A"],
+      ["serie_b", "Série B"],
+      ["serie_c", "Série C"],
+      ["serie_d", "Série D"],
+      ["paulistao", "Paulistão (8R)"],
+      ["copa_brasil", "Copa do Brasil"],
+      ["libertadores", "Libertadores"],
+      ["sul_americana", "Sul-Americana"],
+      ["arquivo", "Arquivo Histórico"],
+    ],
+  },
+  mercado: {
+    title: "Mercado & Scout",
+    tabs: [
+      ["scout", "Alvos & Oportunidades"],
+      ["equipe", "Equipe de Scout & Planejamento"],
+      ["propostas", "Propostas Recebidas"],
+    ],
+  },
+  cotia: { title: "Base de Cotia", tabs: [["academia", "Safra Sub-20, Assédio & Diretrizes"]] },
 };
 
 // ---------------- Glossário de Tooltips (exclusivamente em hover) ----------------
@@ -191,7 +233,7 @@ function tip(label, key, showIcon = false) {
   return `<span class="fm-tip" data-tip-key="${key}" tabindex="0">${label}${showIcon ? `<span class="fm-tip-q">?</span>` : ""}</span>`;
 }
 
-// Anotador seguro de Glossário Inline para Feed de Notícias, Toasts e Briefings (v6)
+// Anotador seguro de Glossário Inline para Feed de Notícias, Toasts e Briefings
 const INLINE_GLOSSARY_RULES = [
   ["Baixa Intangível", "baixa_intangivel"],
   ["Ativo Intangível", "intangivel"],
@@ -282,7 +324,7 @@ function initHoverTooltips() {
   });
 }
 
-// ---------------- Utilitários ----------------
+// ---------------- Utilitários & Hiperconectividade FM (v7) ----------------
 function pitchLabel(name) {
   const parts = String(name || "").trim().split(/\s+/);
   if (parts.length <= 1) return parts[0] || "";
@@ -310,6 +352,39 @@ function abbr(name) {
 }
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function escAttr(s) {
+  return String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+// Links clicáveis FM para qualquer clube, competição e partida!
+function clubLink(name, extraCls = "") {
+  if (!name) return "";
+  return `<span class="fm-link ${extraCls}" onclick="event.stopPropagation();openClubModal('${escAttr(name)}')" title="Abrir ficha detalhada de ${esc(name)}">${esc(name)}</span>`;
+}
+function compSubFromName(compKeyOrName) {
+  const s = String(compKeyOrName || "").toLowerCase();
+  if (s.includes("paulist")) return "paulistao";
+  if (s.includes("copa") || s === "cdb") return "copa_brasil";
+  if (s.includes("libert")) return "libertadores";
+  if (s.includes("sul-amer") || s.includes("sul_amer") || s.includes("sulam")) return "sul_americana";
+  if (s.includes("série b") || s.includes("serie_b")) return "serie_b";
+  if (s.includes("série c") || s.includes("serie_c")) return "serie_c";
+  if (s.includes("série d") || s.includes("serie_d")) return "serie_d";
+  if (s.includes("continent")) {
+    const cName = DATA?.state?.football?.competitions?.continental?.name || "Sul-Americana";
+    return cName.toLowerCase().includes("libert") ? "libertadores" : "sul_americana";
+  }
+  return "brasileirao";
+}
+function compLink(compKeyOrName, label = null) {
+  const sub = compSubFromName(compKeyOrName);
+  const txt = label || compKeyOrName;
+  return `<span class="fm-comp-link" onclick="event.stopPropagation();goScreen('competicoes','${sub}')" title="Abrir tabela/chaveamento de ${esc(txt)}">${esc(txt)}</span>`;
+}
+function matchLink(matchId, scoreText) {
+  if (!matchId) return `<b class="num">${esc(scoreText)}</b>`;
+  return `<span class="fm-score-link num" onclick="event.stopPropagation();openMatchReportModal(${Number(matchId)})" title="Abrir relatório completo da partida">${esc(scoreText)}</span>`;
 }
 
 function showToast(msgs, isErr = false) {
@@ -380,59 +455,119 @@ document.querySelectorAll("#sb-nav .sb-item").forEach(btn => {
   btn.addEventListener("click", () => goScreen(btn.dataset.screen));
 });
 
-// ---------------- Modal de Evento de Gabinete (v6) ----------------
-function tradeOffChipClass(txt) {
-  const s = String(txt || "");
-  if (s.includes("⚠") || s.includes("Risco") || s.includes("Abre mão") || s.includes("R$ 0")) return "warn";
-  if ((s.startsWith("+R$") && (s.includes("Custo") || s.includes("Folha"))) || s.includes("Atraso")) return "neg";
-  if (s.startsWith("-R$") && s.includes("Custo")) return "pos";
-  if (s.startsWith("+")) return "pos";
-  if (s.startsWith("-")) return "neg";
-  return "";
+// ==========================================================================
+// MODAL DOSSIÊ PRESIDENCIAL — EVENTOS DE GABINETE (v7 — REQUISITO 12)
+// ==========================================================================
+function tradeOffChipInfo(txt) {
+  const s = String(txt || "").trim();
+  const low = s.toLowerCase();
+  if (s.includes("⚠") || low.includes("risco") || low.includes("abre mão") || low.includes("r$ 0") || low.includes("possível")) {
+    return { cls: "warn", icon: "•" };
+  }
+  const isCostWord = low.includes("custo") || low.includes("folha") || low.includes("dívida") || low.includes("divida") || low.includes("deságio") || low.includes("atraso") || low.includes("mi/m");
+  if (s.startsWith("+") && isCostWord) return { cls: "neg", icon: "▼" };
+  if (s.startsWith("-") && isCostWord) return { cls: "pos", icon: "▲" };
+  if (s.startsWith("+")) return { cls: "pos", icon: "▲" };
+  if (s.startsWith("-")) return { cls: "neg", icon: "▼" };
+  return { cls: "", icon: "•" };
+}
+
+function selectCabinetOption(optionId) {
+  CABINET_SELECTED_OPT_ID = optionId;
+  renderCabinetModalContent();
+}
+
+function renderCabinetModalContent() {
+  const ev = DATA?.state?.cabinet?.active;
+  const body = document.getElementById("cabinet-modal-body");
+  if (!ev || !body) return;
+  const dl = ev.days_left ?? ev.urgencyDays ?? 5;
+  const catLabel = CAB_CAT_LABELS[ev.category] || ev.category;
+  const colCls = ev.options.length === 2 ? "cols-2" : "cols-3";
+  const selectedOpt = ev.options.find(o => o.id === CABINET_SELECTED_OPT_ID) || null;
+
+  body.innerHTML = `
+    <div class="cab-topbar">
+      <div class="cab-topbar-left">
+        <span class="cab-cat-pill ${esc(ev.category)}">${esc(catLabel)}</span>
+        <span class="cab-sep-dot">•</span>
+        <span class="cab-sender" title="${esc(ev.senderRole)}"><b style="color:#efe8ee">${esc(ev.senderRole)}</b></span>
+      </div>
+      <div class="cab-topbar-right">
+        <span class="cab-deadline">Prazo: ${dl} ${dl === 1 ? "dia" : "dias"}</span>
+        <button class="icon-close" title="Minimizar para consultar o clube" onclick="closeCabinetModal()">✕</button>
+      </div>
+    </div>
+
+    <div class="cab-scroll-body dark-scroll">
+      <div class="cab-exec-header ${esc(ev.category)}">
+        <h3 class="cab-exec-title">${esc(ev.title)}</h3>
+        <p class="cab-exec-briefing">${annotateFinancialTerms(ev.briefing)}</p>
+      </div>
+
+      <div class="cab-options-grid ${colCls}">
+        ${ev.options.map(opt => {
+          const isSel = opt.id === CABINET_SELECTED_OPT_ID;
+          const dc = opt.delayedConsequence;
+          const futureTip = dc
+            ? esc(`<div class="tt-title">Possível Repercussão Futura</div><div>Esta escolha pode gerar desdobramento em ~${dc.delayMonths} mês(es) (${Math.round((dc.probability || 0.5) * 100)}% de chance): <b>${esc(dc.headline)}</b>.</div>`)
+            : "";
+          return `
+            <div class="cab-option-card ${isSel ? "selected" : ""}" role="button" tabindex="0" onclick="selectCabinetOption('${escAttr(opt.id)}')">
+              <div>
+                <div class="cab-blk-head">
+                  <div class="cab-opt-title-row">
+                    <span class="cab-opt-title">${esc(opt.label)}</span>
+                    <span class="cab-radio"></span>
+                  </div>
+                  <div class="cab-opt-summary">${esc(opt.summary)}</div>
+                </div>
+                <div class="cab-blk-advisor">
+                  <span class="cab-advisor-tag">Parecer da Assessoria</span>
+                  ${esc(opt.advisorNote)}
+                </div>
+              </div>
+
+              <div class="cab-blk-tradeoffs">
+                <div class="cab-to-grid">
+                  ${(opt.visibleTradeoffs || []).map(tr => {
+                    const info = tradeOffChipInfo(tr);
+                    return `<span class="cab-chip ${info.cls}"><span>${info.icon}</span><span>${esc(tr)}</span></span>`;
+                  }).join("")}
+                </div>
+              </div>
+
+              <div class="cab-blk-foot">
+                ${dc ? `<span class="cab-future-pill" data-tip-html="${futureTip}">⏱ Efeito futuro</span>` : `<span></span>`}
+                <span class="cab-select-lbl">${isSel ? "✓ Selecionada" : "Selecionar"}</span>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
+
+    <div class="cab-footer-bar">
+      <div class="flex-row">
+        <button class="fm-btn sm" onclick="closeCabinetModal()">Inspecionar Clube</button>
+        ${dl > 1 && !ev.deferred ? `<button class="fm-btn sm" onclick="deferCabinetEvent()">Adiar (${dl}d)</button>` : ""}
+        <span class="cab-footer-hint">${selectedOpt ? `Selecionada: <b style="color:#fff">${esc(selectedOpt.label)}</b>` : "Clique em um dos cartões acima para selecionar sua decisão."}</span>
+      </div>
+      <button class="fm-btn primary" ${selectedOpt ? "" : "disabled"} onclick="confirmSelectedCabinetOption()">
+        ${selectedOpt ? "Confirmar Decisão →" : "Selecione uma Opção"}
+      </button>
+    </div>
+  `;
 }
 
 function openCabinetModal() {
   const ev = DATA?.state?.cabinet?.active;
   const modal = document.getElementById("modal-cabinet");
-  const body = document.getElementById("cabinet-modal-body");
-  if (!ev || !modal || !body) return;
-  const dl = ev.days_left ?? ev.urgencyDays ?? 5;
-  body.innerHTML = `
-    <div class="cab-meta-row">
-      <div class="flex-row">
-        <span class="cab-cat-pill ${esc(ev.category)}">${esc(ev.category)}</span>
-        <span class="muted">Remetente: <b style="color:#fff">${esc(ev.senderRole)}</b></span>
-      </div>
-      <div class="flex-row">
-        <span class="tag-pill warn">Prazo: ${dl} dia(s)</span>
-        <button class="icon-close" title="Minimizar para consultar telas" onclick="closeCabinetModal()">✕</button>
-      </div>
-    </div>
-    <h3 style="font-size:19px;margin:4px 0 10px">${esc(ev.title)}</h3>
-    <div class="cab-briefing">${annotateFinancialTerms(ev.briefing)}</div>
-    <div class="cab-options-list">
-      ${ev.options.map(opt => `
-        <button class="cab-option-card" onclick="resolveCabinetEvent('${esc(opt.id)}')">
-          <div class="cab-opt-title">
-            <span>${esc(opt.label)}</span>
-            ${opt.delayedConsequence ? `<span class="tag-pill warn" style="font-size:10px">Repercussão futura possível</span>` : ""}
-          </div>
-          <div class="cab-opt-summary">${annotateFinancialTerms(opt.summary)}</div>
-          <div class="cab-advisor">${annotateFinancialTerms(opt.advisorNote)}</div>
-          <div class="cab-tradeoffs">
-            ${(opt.visibleTradeoffs || []).map(tr => `<span class="cab-chip ${tradeOffChipClass(tr)}">${esc(tr)}</span>`).join("")}
-          </div>
-        </button>
-      `).join("")}
-    </div>
-    <div class="between mt12" style="padding-top:10px;border-top:1px solid var(--border-subtle)">
-      <span class="muted" style="font-size:11px">Toda opção envolve ganhos e custos em dimensões diferentes. Você pode minimizar para inspecionar o clube antes de decidir.</span>
-      <div class="flex-row">
-        <button class="fm-btn sm" onclick="closeCabinetModal()">Inspecionar Clube</button>
-        ${dl > 1 && !ev.deferred ? `<button class="fm-btn sm" onclick="deferCabinetEvent()">Adiar (${dl}d)</button>` : ""}
-      </div>
-    </div>
-  `;
+  if (!ev || !modal) return;
+  if (!ev.options.some(o => o.id === CABINET_SELECTED_OPT_ID)) {
+    CABINET_SELECTED_OPT_ID = null;
+  }
+  renderCabinetModalContent();
   modal.classList.add("show");
   LAST_CABINET_SHOWN_ID = `${ev.id}_${ev.created_date || ""}`;
 }
@@ -442,9 +577,12 @@ function closeCabinetModal() {
   if (modal) modal.classList.remove("show");
 }
 
-async function resolveCabinetEvent(optionId) {
+async function confirmSelectedCabinetOption() {
+  if (!CABINET_SELECTED_OPT_ID) return;
+  const optId = CABINET_SELECTED_OPT_ID;
+  CABINET_SELECTED_OPT_ID = null;
   closeCabinetModal();
-  await sendAction("resolve_cabinet_event", { option_id: optionId });
+  await sendAction("resolve_cabinet_event", { option_id: optId });
 }
 
 async function deferCabinetEvent() {
@@ -452,7 +590,520 @@ async function deferCabinetEvent() {
   await sendAction("defer_cabinet_event", {});
 }
 
-// ---------------- Ações da API & Botão Continuar Inteligente ----------------
+// ==========================================================================
+// MODAIS INTERATIVOS v7: CLUBE, PARTIDA, ATLETA, VOTAÇÃO CD (260) E TÉCNICO
+// ==========================================================================
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.remove("show");
+  if (id === "modal-player") ACTIVE_PLAYER_MODAL_ID = null;
+}
+
+function buildLocalClubProfile(clubName) {
+  if (!DATA || !DATA.state) return null;
+  const s = DATA.state, c = DATA.computed, fb = s.football;
+  const standings = [];
+  let division = "Internacional / Regional";
+  const checkTable = (arr, compKey, label) => {
+    if (!arr || !arr.length) return;
+    const idx = arr.findIndex(r => r.team === clubName);
+    if (idx >= 0) {
+      if (compKey !== "paulistao") division = label;
+      standings.push({ comp: compKey, label, pos: idx + 1, total: arr.length, ...arr[idx] });
+    }
+  };
+  checkTable(c.brasileirao_table, "brasileirao", "Brasileirão Série A");
+  checkTable(c.serie_b_table, "serie_b", "Brasileirão Série B");
+  checkTable(c.serie_c_table, "serie_c", "Brasileirão Série C");
+  Object.entries(c.serie_d_groups || {}).forEach(([gname, gtbl]) => checkTable(gtbl, "serie_d", `Série D — ${gname}`));
+  checkTable(c.paulistao_table, "paulistao", "Paulistão");
+
+  if (clubName === "São Paulo") {
+    const topSq = fb.squad.slice().sort((a, b) => b.ovr - a.ovr);
+    const top11 = topSq.slice(0, 11);
+    const avg = (arr, k) => arr.reduce((a, b) => a + Number(b[k] || 0), 0) / Math.max(1, arr.length);
+    return {
+      name: "São Paulo",
+      is_spfc: true,
+      division,
+      overall: Number(avg(top11, "ovr").toFixed(1)),
+      coach_name: fb.coach.name,
+      coach_tatica: fb.coach.tatica,
+      style_label: DATA.catalog.styles[fb.coach.preferred_style]?.label || fb.coach.preferred_style,
+      financial_health: Math.min(98, Math.max(20, Math.round((c.ilc?.ilc || 0.5) * 90))),
+      salary_delay_months: s.finance.salary_delay_months || 0,
+      fitness: Number(avg(top11, "fitness").toFixed(1)),
+      morale: Number(avg(top11, "morale").toFixed(1)),
+      standings,
+      recent_results: (fb.history || []).slice(0, 6).map(h => ({ date: h.date, opp: h.opp, score: h.score, res: h.res, match_id: h.match_id })),
+      key_players: topSq.slice(0, 5).map(p => ({ name: p.name, pos: p.pos, ovr: p.ovr, age: p.age })),
+    };
+  }
+  const club = (fb.clubs || {})[clubName];
+  if (!club) return null;
+  return {
+    name: club.name || clubName,
+    is_spfc: false,
+    division,
+    overall: Number(Number(club.overall || 66).toFixed(1)),
+    coach_name: club.coach_name || "Comissão Técnica",
+    coach_tatica: club.coach_tatica || 65,
+    style_label: DATA.catalog.styles[club.style]?.label || club.style || "Equilibrado",
+    financial_health: club.financial_health ?? 65,
+    salary_delay_months: club.salary_delay_months || 0,
+    fitness: Number(Number(club.fitness || 84).toFixed(1)),
+    morale: Number(Number(club.morale || 66).toFixed(1)),
+    standings,
+    recent_results: (club.recent_results || []).slice(0, 6),
+    key_players: club.key_players || [],
+  };
+}
+
+async function openClubModal(clubName) {
+  const modal = document.getElementById("modal-club");
+  const body = document.getElementById("club-modal-body");
+  if (!modal || !body) return;
+  let cl = buildLocalClubProfile(clubName);
+  if (!cl) {
+    body.innerHTML = `<div class="modal-hdr"><h3>Carregando ficha de ${esc(clubName)}...</h3><button class="icon-close" onclick="closeModal('modal-club')">✕</button></div>`;
+    modal.classList.add("show");
+    try {
+      const res = await api(`/api/club/${encodeURIComponent(clubName)}`);
+      if (res.ok && res.club) cl = res.club;
+    } catch (e) {}
+  }
+  if (!cl) {
+    body.innerHTML = `<div class="modal-hdr"><h3>Clube não encontrado</h3><button class="icon-close" onclick="closeModal('modal-club')">✕</button></div>`;
+    modal.classList.add("show");
+    return;
+  }
+  const finTone = cl.salary_delay_months > 0 ? "bad" : cl.financial_health >= 68 ? "good" : "warn";
+  body.innerHTML = `
+    <div class="modal-hdr">
+      <div class="flex-row">
+        <div class="opp-crest" style="width:42px;height:42px;font-size:13px">${abbr(cl.name)}</div>
+        <div>
+          <h3 style="margin:0">${esc(cl.name)} ${cl.is_spfc ? `<span class="tag-pill good">Seu Clube</span>` : ""}</h3>
+          <div class="muted">${esc(cl.division)} • Téc.: <b>${esc(cl.coach_name)}</b> (${esc(cl.style_label)})</div>
+        </div>
+      </div>
+      <button class="icon-close" onclick="closeModal('modal-club')">✕</button>
+    </div>
+    <div class="dm-kpi-row" style="margin-bottom:12px">
+      <div class="dm-kpi-box"><span>Overall Elenco</span><b>${Number(cl.overall).toFixed(1)}</b></div>
+      <div class="dm-kpi-box"><span>Treinador (Tát.)</span><b>${cl.coach_tatica}</b></div>
+      <div class="dm-kpi-box"><span>Físico / Moral</span><b>${Math.round(cl.fitness)}% / ${Math.round(cl.morale)}%</b></div>
+      <div class="dm-kpi-box"><span>Saúde Fiscal</span><b style="color:${finTone === "good" ? "var(--green)" : finTone === "bad" ? "#ff8a90" : "var(--amber)"}">${cl.financial_health}/100${cl.salary_delay_months > 0 ? ` (${cl.salary_delay_months}m atr.)` : ""}</b></div>
+    </div>
+    <div class="fm-grid-2">
+      <div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Campanhas Atuais</span></div>
+        <div class="fm-panel-body tight">
+          ${cl.standings.length ? `<table class="fm-table">
+            <thead><tr><th>Competição</th><th>Pos</th><th>J</th><th>V-E-D</th><th>SG</th><th>Pts</th></tr></thead>
+            <tbody>${cl.standings.map(st => `
+              <tr>
+                <td><span class="fm-comp-link" onclick="closeModal('modal-club');goScreen('competicoes','${compSubFromName(st.comp)}')">${esc(st.label)}</span></td>
+                <td class="num"><b>${st.pos}º</b>/${st.total}</td>
+                <td class="num">${st.j}</td>
+                <td class="num">${st.v}-${st.e}-${st.d}</td>
+                <td class="num">${st.gp - st.gc}</td>
+                <td class="num"><b>${st.pts}</b></td>
+              </tr>
+            `).join("")}</tbody>
+          </table>` : `<div style="padding:10px" class="muted">Sem tabela de pontos corridos ativa nesta temporada.</div>`}
+        </div>
+      </div>
+      <div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Destaques do Elenco &amp; Últimos Jogos</span></div>
+        <div class="fm-panel-body">
+          <div class="muted" style="margin-bottom:5px">Principais Jogadores</div>
+          ${(cl.key_players || []).map(p => `<div class="factor-row"><span><span class="tag-pill">${p.pos}</span> <b>${esc(p.name)}</b> (${p.age}a)</span><b class="num">OVR ${p.ovr}</b></div>`).join("")}
+          <div class="muted mt10" style="margin-bottom:5px">Últimos Resultados</div>
+          ${(cl.recent_results || []).length ? cl.recent_results.map(r => `
+            <div class="factor-row">
+              <span><i class="fx-dot ${r.res}"></i> ${r.date ? fmtDateBR(r.date) : ""} vs ${clubLink(r.opp)}</span>
+              <span>${r.match_id ? matchLink(r.match_id, r.score) : `<b class="num">${esc(r.score)}</b>`}</span>
+            </div>
+          `).join("") : `<div class="muted">Nenhuma partida registrada ainda.</div>`}
+        </div>
+      </div>
+    </div>
+  `;
+  modal.classList.add("show");
+}
+
+function renderMatchReportHtml(rep, inModal = true) {
+  const ht = rep.home_team || (rep.home ? "São Paulo" : rep.opp);
+  const at = rep.away_team || (rep.home ? rep.opp : "São Paulo");
+  const hg = rep.home_goals != null ? rep.home_goals : (rep.home ? rep.sp_goals : rep.opp_goals);
+  const ag = rep.away_goals != null ? rep.away_goals : (rep.home ? rep.opp_goals : rep.sp_goals);
+  const pha = rep.penalties_ha || rep.penalties;
+  const st = rep.stats || null;
+  const ref = rep.referee || null;
+  const ratings = rep.player_ratings || [];
+
+  const statRow = (label, lv, rv, isPct = false, isFloat = false) => {
+    const ln = Number(lv || 0), rn = Number(rv || 0), tot = Math.max(0.01, ln + rn);
+    const lp = Math.round((ln / tot) * 100), rp = 100 - lp;
+    const fmt = v => isFloat ? Number(v).toFixed(2).replace(".", ",") : `${v}${isPct ? "%" : ""}`;
+    return `<div class="mr-stat-row">
+      <b class="num" style="text-align:right">${fmt(ln)}</b>
+      <div class="mr-bar-track left"><div class="mr-bar-fill home" style="width:${lp}%"></div></div>
+      <span class="muted" style="text-align:center">${label}</span>
+      <div class="mr-bar-track"><div class="mr-bar-fill away" style="width:${rp}%"></div></div>
+      <b class="num">${fmt(rn)}</b>
+    </div>`;
+  };
+
+  const rPill = r => r >= 7.8 ? "elite" : r >= 7.0 ? "good" : r >= 6.2 ? "avg" : "low";
+  const refTone = !ref ? "" : ref.rating <= 5.0 ? "bad" : ref.rating < 6.5 ? "warn" : "good";
+
+  return `
+    ${inModal ? `<div class="modal-hdr">
+      <div>
+        <div class="muted">${compLink(rep.comp_name)} • ${fmtDateBR(rep.date)} ${rep.home && rep.attendance ? `• MorumBIS (${rep.attendance.toLocaleString("pt-BR")} pag.)` : ""}</div>
+        <h3 style="margin:3px 0 0;font-size:21px">${clubLink(ht, rep.home ? "spfc-inline" : "")} <span style="padding:0 8px">${hg} × ${ag}</span> ${clubLink(at, !rep.home ? "spfc-inline" : "")} ${pha ? `<span class="tag-pill warn">(${pha[0]}-${pha[1]} pên.)</span>` : ""}</h3>
+      </div>
+      <button class="icon-close" onclick="closeModal('modal-match')">✕</button>
+    </div>` : `
+      <div style="font-size:22px;font-weight:800;margin-bottom:6px">${clubLink(ht, rep.home ? "spfc-inline" : "")} ${hg} × ${ag} ${clubLink(at, !rep.home ? "spfc-inline" : "")} ${pha ? `(${pha[0]}-${pha[1]} pên.)` : ""}</div>
+      <div class="muted" style="margin-bottom:8px">${compLink(rep.comp_name)} • ${fmtDateBR(rep.date)} • Esquema: <b>${rep.formation} • ${esc(rep.style)} • ${esc(rep.mentality)}</b></div>
+    `}
+
+    ${ref ? `<div class="budget-row" style="margin-bottom:10px;border-left:3px solid ${ref.error_against_spfc ? "#ef4444" : "#3b82f6"}">
+      <div class="between" style="flex-wrap:wrap;gap:8px">
+        <div>
+          <b>Arbitragem:</b> ${esc(ref.name)} (${esc(ref.cadre)}/${esc(ref.uf)} • ${esc(ref.profile)})
+          <span class="tag-pill ${refTone}" style="margin-left:6px">Nota ${Number(ref.rating).toFixed(1)}/10</span>
+          ${ref.capital_error ? `<div style="color:${ref.error_against_spfc ? "#fca5a5" : "#fcd34d"};margin-top:4px;font-size:12px"><b>Lance Capital:</b> ${esc(ref.capital_error)}</div>` : ""}
+          ${ref.cbf_outcome ? `<div class="muted" style="margin-top:3px"><b>Comissão CBF:</b> ${esc(ref.cbf_outcome)}</div>` : ""}
+        </div>
+        ${!ref.complained ? `<div class="flex-row">
+          <button class="fm-btn sm ${ref.error_against_spfc ? "primary" : ""}" onclick="complainRefereeFromModal('${escAttr(ref.id)}',false,${rep.match_id || 0})">Ofício à CBF</button>
+          <button class="fm-btn sm" onclick="complainRefereeFromModal('${escAttr(ref.id)}',true,${rep.match_id || 0})">Pedir Veto/Geladeira</button>
+        </div>` : `<span class="tag-pill blue">Ofício Protocolado</span>`}
+      </div>
+    </div>` : ""}
+
+    <div class="fm-grid-2">
+      <div style="display:flex;flex-direction:column;gap:10px">
+        ${st ? `<div class="fm-panel">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Estatísticas da Partida</span><span class="muted">${esc(ht)} × ${esc(at)}</span></div>
+          <div class="fm-panel-body">
+            ${statRow("Posse de Bola", st.posse_home ?? st.home?.possession, st.posse_away ?? st.away?.possession, true)}
+            ${statRow("xG (Gols Esp.)", st.xg_home ?? st.home?.xg, st.xg_away ?? st.away?.xg, false, true)}
+            ${statRow("Finalizações", st.shots_home ?? st.home?.shots, st.shots_away ?? st.away?.shots)}
+            ${statRow("No Alvo", st.sot_home ?? st.home?.shots_on_target, st.sot_away ?? st.away?.shots_on_target)}
+            ${statRow("Escanteios", st.corners_home ?? st.home?.corners, st.corners_away ?? st.away?.corners)}
+            ${statRow("Desarmes", st.tackles_home ?? st.home?.tackles, st.tackles_away ?? st.away?.tackles)}
+            ${statRow("Cartões Amar.", st.yellow_home ?? st.home?.yellows, st.yellow_away ?? st.away?.yellows)}
+            ${statRow("Cartões Verm.", st.red_home ?? st.home?.reds, st.red_away ?? st.away?.reds)}
+          </div>
+        </div>` : ""}
+
+        <div class="fm-panel">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Linha do Tempo de Eventos</span></div>
+          <div class="fm-panel-body tight">
+            ${(rep.events || []).length ? rep.events.map(e => `
+              <div class="mr-timeline-item ${e.type === "erro_arbitragem" ? "ref-err" : ""}">
+                <b class="num" style="min-width:28px;color:#fcd34d">${e.min}'</b>
+                <span>${esc(e.text)}</span>
+              </div>
+            `).join("") : `<div style="padding:10px" class="muted">Jogo truncado sem grandes lances capitais.</div>`}
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px">
+        ${ratings.length ? `<div class="fm-panel">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Notas Individuais — São Paulo (${rep.formation})</span></div>
+          <div class="fm-panel-body tight">
+            <table class="fm-table">
+              <thead><tr><th>Pos</th><th>Jogador</th><th>Eventos</th><th>Nota</th></tr></thead>
+              <tbody>
+                ${ratings.map(r => {
+                  const evs = [];
+                  if (r.goals) evs.push(`⚽×${r.goals}`);
+                  if (r.assists) evs.push(`🅰×${r.assists}`);
+                  if (r.card === "A") evs.push("🟨");
+                  if (r.card === "V") evs.push("🟥");
+                  return `<tr>
+                    <td><span class="tag-pill">${r.pos}</span></td>
+                    <td><b>${esc(r.name)}</b> ${r.mvp ? `<span class="tag-pill good" style="margin-left:4px">★ MVP</span>` : ""}</td>
+                    <td class="muted" style="font-size:11px">${evs.join(" ") || "—"}</td>
+                    <td class="num"><span class="mr-rating-pill ${rPill(r.rating)}">${Number(r.rating).toFixed(1)}</span></td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>` : ""}
+
+        <div class="fm-panel">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Fatores Probabilísticos (Dixon-Coles)</span></div>
+          <div class="fm-panel-body">
+            ${rep.coach_note ? `<div class="muted" style="margin-bottom:8px">${esc(rep.coach_note)}</div>` : ""}
+            ${(rep.factors || []).map(f => `<div class="factor-row"><div><b>${esc(f.label)}</b><div class="muted">${esc(f.detail)}</div></div><span class="num ${f.value > 0 ? "f-pos" : f.value < 0 ? "f-neg" : "f-neu"}">${f.value >= 0 ? "+" : ""}${f.value.toFixed(2)}</span></div>`).join("")}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function openMatchReportModal(matchId) {
+  const modal = document.getElementById("modal-match");
+  const body = document.getElementById("match-modal-body");
+  if (!modal || !body) return;
+  let rep = (DATA?.state?.football?.match_reports || []).find(m => Number(m.match_id) === Number(matchId));
+  if (!rep && DATA?.state?.football?.last_match && Number(DATA.state.football.last_match.match_id) === Number(matchId)) {
+    rep = DATA.state.football.last_match;
+  }
+  if (!rep) {
+    try {
+      const res = await api(`/api/match/${Number(matchId)}`);
+      if (res.ok) rep = res.report;
+    } catch (e) {}
+  }
+  if (!rep) {
+    showToast(["Relatório completo não disponível para esta partida."], true);
+    return;
+  }
+  body.innerHTML = renderMatchReportHtml(rep, true);
+  modal.classList.add("show");
+}
+
+async function complainRefereeFromModal(matchRefId, requestVeto, matchId) {
+  await sendAction("complain_referee", { match_ref_id: matchRefId, request_veto: requestVeto });
+  if (matchId && document.getElementById("modal-match")?.classList.contains("show")) {
+    openMatchReportModal(matchId);
+  }
+}
+
+function openVoteModal(voteRes) {
+  if (!voteRes) return;
+  const modal = document.getElementById("modal-vote");
+  const body = document.getElementById("vote-modal-body");
+  if (!modal || !body) return;
+
+  const isCd = voteRes.orgao === "Conselho Deliberativo" && voteRes.seat_votes;
+  const totalSeats = voteRes.total_seats || (DATA?.computed?.cd_total_seats || 260);
+  const yes = Number(voteRes.yes || 0);
+  const no = Number(voteRes.no || 0);
+  const abs = Number(voteRes.abstain ?? voteRes.absent ?? 0);
+  const needed = Number(voteRes.needed || Math.floor(totalSeats / 2) + 1);
+  const sumAll = Math.max(1, yes + no + abs);
+  const qPct = Math.min(99, Math.round((needed / sumAll) * 100));
+
+  const councilors = DATA?.state?.politics?.councilors || [];
+  const factions = DATA?.state?.politics?.factions || [];
+
+  body.innerHTML = `
+    <div class="modal-hdr">
+      <div>
+        <span class="tag-pill ${voteRes.approved ? "good" : "bad"}">${voteRes.approved ? "APROVADO EM PLENÁRIO" : "REJEITADO EM PLENÁRIO"}</span>
+        <span class="muted" style="margin-left:8px">${esc(voteRes.orgao)} • ${fmtDateBR(voteRes.date)}</span>
+        <h3 style="margin:4px 0 0">${esc(voteRes.title)}</h3>
+      </div>
+      <button class="icon-close" onclick="closeModal('modal-vote')">✕</button>
+    </div>
+
+    <div class="vote-tally-grid">
+      <div class="vote-kpi yes"><div class="muted">Favorável (Sim)</div><div class="vk-num">${yes}</div></div>
+      <div class="vote-kpi no"><div class="muted">Contrário (Não)</div><div class="vk-num">${no}</div></div>
+      <div class="vote-kpi abs"><div class="muted">Abstenção / Aus.</div><div class="vk-num">${abs}</div></div>
+      <div class="vote-kpi"><div class="muted">Quórum Exigido</div><div class="vk-num" style="color:#fbbf24">${needed}</div></div>
+    </div>
+
+    <div class="vote-bar-stack">
+      <div style="width:${(yes / sumAll) * 100}%;background:#22c55e"></div>
+      <div style="width:${(no / sumAll) * 100}%;background:#ef4444"></div>
+      <div style="width:${(abs / sumAll) * 100}%;background:#64748b"></div>
+      <div class="vote-quorum-line" style="left:${qPct}%" title="Quórum exigido: ${needed}"></div>
+    </div>
+    <div class="between muted" style="font-size:11px;margin-bottom:10px">
+      <span><span class="party-dot" style="background:#22c55e"></span>Favorável (${yes}) &nbsp; <span class="party-dot" style="background:#ef4444"></span>Contrário (${no}) &nbsp; <span class="party-dot" style="background:#94a3b8"></span>Abstenção/Aus. (${abs})</span>
+      <span>${esc(voteRes.quorum_label || `Quórum: ${needed}`)}</span>
+    </div>
+
+    ${isCd ? `<div class="parl-svg-wrap" style="background:#131013;border:1px solid var(--border);border-radius:5px;padding:8px">
+      ${buildParliamentSVG(councilors, factions, { forceMode: "vote", seatVotes: voteRes.seat_votes })}
+    </div>` : ""}
+
+    ${(voteRes.by_faction || []).length ? `<div class="fm-panel mt10">
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Votação por Bloco Político</span></div>
+      <div class="fm-panel-body tight"><table class="fm-table">
+        <thead><tr><th>Grupo</th><th>Cadeiras</th><th class="num">Favorável</th><th class="num">Contrário</th><th class="num">Abstenção</th></tr></thead>
+        <tbody>${voteRes.by_faction.map(f => `
+          <tr>
+            <td><b>${esc(f.faction)}</b></td>
+            <td class="num">${f.seats}</td>
+            <td class="num pos-val"><b>${f.yes}</b></td>
+            <td class="num neg-val"><b>${f.no}</b></td>
+            <td class="num muted">${f.abstain ?? (f.seats - f.present)}</td>
+          </tr>
+        `).join("")}</tbody>
+      </table></div>
+    </div>` : ""}
+  `;
+  modal.classList.add("show");
+}
+
+function openVoteModalByIndex(idx) {
+  const v = DATA?.state?.politics?.vote_log?.[idx];
+  if (v) openVoteModal(v);
+}
+
+function openPlayerModal(playerId) {
+  const modal = document.getElementById("modal-player");
+  const body = document.getElementById("player-modal-body");
+  if (!modal || !body || !DATA) return;
+  const p = DATA.state.football.squad.find(x => x.id === Number(playerId));
+  if (!p) { closeModal("modal-player"); return; }
+  ACTIVE_PLAYER_MODAL_ID = p.id;
+  const ft = DATA.state.football.friendly_termination;
+  const hasFt = ft && ft.player_id === p.id;
+
+  const remYears = Math.max(1, Number(p.contract_end) - DATA.state.season + 1);
+  const curMonth = Number(DATA.state.date.split("-")[1]);
+  const remMonths = Math.max(3, (remYears - 1) * 12 + (13 - curMonth));
+  const estMulta = Math.min(45.0, Math.max(0.8, (p.salary / 1000.0) * 1.22 * remMonths));
+
+  body.innerHTML = `
+    <div class="modal-hdr">
+      <div>
+        <div class="flex-row">
+          <span class="tag-pill">${p.pos}</span>
+          <h3 style="margin:0">${esc(p.name)}</h3>
+          ${p.cotia ? `<span class="tag-pill blue">Made in Cotia</span>` : ""}
+          ${p.separated ? `<span class="tag-pill bad">Afastado</span>` : ""}
+          ${p.transfer_listed ? `<span class="tag-pill warn">Lista Transf.</span>` : ""}
+          ${p.loan_listed ? `<span class="tag-pill blue">Empréstimo</span>` : ""}
+        </div>
+        <div class="muted">${p.age} anos • Contrato até ${p.contract_end} • Salário R$ ${p.salary}k/mês • Valor est. ${fmtM(p.value)}</div>
+      </div>
+      <button class="icon-close" onclick="closeModal('modal-player')">✕</button>
+    </div>
+
+    <div class="dm-kpi-row">
+      <div class="dm-kpi-box"><span>OVR / POT</span><b>${p.ovr} / ${p.pot}</b></div>
+      <div class="dm-kpi-box"><span>Físico</span><b style="color:${p.fitness < 65 ? "#ff8a90" : "var(--green)"}">${p.fitness}%</b></div>
+      <div class="dm-kpi-box"><span>Moral</span><b>${p.morale}%</b></div>
+      <div class="dm-kpi-box"><span>Intangível</span><b>${p.cotia ? "R$ 0 (Cotia)" : fmtM(p.book_value || 0)}</b></div>
+    </div>
+    ${p.unhappy_reason ? `<div class="alert-strip warn" style="margin-bottom:10px"><div><b>Atenção no Vestiário:</b> ${esc(p.unhappy_reason)}</div></div>` : ""}
+
+    <div class="fm-panel" style="margin-bottom:10px">
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Controles Gerenciais &amp; Disciplina</span></div>
+      <div class="fm-panel-body">
+        <div class="flex-row" style="flex-wrap:wrap;gap:8px">
+          <button class="fm-btn sm ${p.transfer_listed ? "primary" : ""}" onclick="sendAction('toggle_player_flag',{player_id:${p.id},flag:'transfer_listed'})">${p.transfer_listed ? "✓ Na Lista de Transferências" : "Listar p/ Transferência"}</button>
+          <button class="fm-btn sm ${p.loan_listed ? "primary" : ""}" onclick="sendAction('toggle_player_flag',{player_id:${p.id},flag:'loan_listed'})">${p.loan_listed ? "✓ Disponível p/ Empréstimo" : "Disponibilizar p/ Empréstimo"}</button>
+          <button class="fm-btn sm ${p.separated ? "good" : ""}" onclick="sendAction('toggle_player_flag',{player_id:${p.id},flag:'separated'})">${p.separated ? "Reintegrar ao Elenco" : "Afastamento Disciplinar"}</button>
+          ${p.salary >= 250 ? `<button class="fm-btn sm" onclick="sendAction('renegotiate_salary',{player_id:${p.id}})">Readequar Salário (-18%)</button>` : ""}
+        </div>
+        <div class="muted mt10" style="font-size:11.5px">Listar aumenta a frequência de ofertas (pode baixar a moral). Afastar atletas problemáticos alivia o vestiário principal, mas derruba valor de mercado (-12%).</div>
+      </div>
+    </div>
+
+    <div class="fm-panel">
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Encerramento Contratual (Rescisão Unilateral ou Distrato Amigável)</span></div>
+      <div class="fm-panel-body">
+        ${hasFt ? `
+          <div class="blocking-card">
+            <b>Proposta de Rescisão Amigável (${ft.discount_pct}% de desconto sobre R$ ${ft.full_cost.toFixed(1)} mi):</b>
+            <div class="mt10" style="font-size:12px">
+              Total acordado: <b>${fmtM(ft.agreed_total)}</b> — Entrada <b>${fmtM(ft.upfront)}</b> + ${ft.months}x de <b>${fmtM(ft.monthly)}</b> • Chance de aceite do staff: <b>${ft.accept_prob}%</b>.
+            </div>
+            <div class="flex-row mt10">
+              <button class="fm-btn primary sm" onclick="sendAction('confirm_friendly_termination',{confirm:true})">Enviar Proposta de Distrato</button>
+              <button class="fm-btn sm" onclick="sendAction('confirm_friendly_termination',{confirm:false})">Cancelar</button>
+            </div>
+          </div>
+        ` : `
+          <div class="between" style="flex-wrap:wrap;gap:10px">
+            <div style="font-size:12px">
+              <div><b>Rescisão Unilateral:</b> paga multa integral estimada em <b class="neg-val">${fmtM(estMulta)}</b> à vista.</div>
+              <div class="muted"><b>Rescisão Amigável:</b> negocia desconto (20–52%) + parcelamento em 10x para aliviar a folha.</div>
+            </div>
+            <div class="flex-row">
+              <button class="fm-btn sm primary" onclick="sendAction('start_friendly_termination',{player_id:${p.id}})">Abrir Rescisão Amigável</button>
+              <button class="fm-btn sm" style="border-color:#ef4444;color:#fca5a5" onclick="sendAction('terminate_unilateral',{player_id:${p.id}})">Rescisão Unilateral (${fmtM(estMulta)})</button>
+            </div>
+          </div>
+        `}
+      </div>
+    </div>
+  `;
+  modal.classList.add("show");
+}
+
+function openCoachNegModal() {
+  const neg = DATA?.state?.football?.coach_negotiation;
+  const modal = document.getElementById("modal-coach-neg");
+  const body = document.getElementById("coach-neg-modal-body");
+  if (!neg || !modal || !body) { closeModal("modal-coach-neg"); return; }
+
+  const cand = neg.candidate || {};
+  body.innerHTML = `
+    <div class="modal-hdr">
+      <div>
+        <span class="tag-pill ${neg.status === "acordo_pronto" ? "good" : "warn"}">${neg.status === "acordo_pronto" ? "ACORDO PRONTO PARA ASSINATURA" : "MESA DE NEGOCIAÇÃO"}</span>
+        <h3 style="margin:4px 0 0">${esc(neg.coach_name)} ${neg.current_club ? `<span class="muted">(atual: ${esc(neg.current_club)})</span>` : `<span class="tag-pill good">Livre</span>`}</h3>
+      </div>
+      <button class="icon-close" onclick="sendAction('cancel_coach_negotiation',{})">✕</button>
+    </div>
+
+    <div class="cab-exec-header FUTEBOL" style="margin-bottom:12px">
+      <div class="muted" style="font-size:10.5px;text-transform:uppercase;font-weight:700">Resposta do Treinador / Staff</div>
+      <p class="cab-exec-briefing">"${esc(neg.coach_reply)}"</p>
+    </div>
+
+    <div class="dm-kpi-row">
+      <div class="dm-kpi-box"><span>Multa Téc. Atual</span><b>${fmtM(neg.current_coach_multa)}</b></div>
+      <div class="dm-kpi-box"><span>Rescisão Clube</span><b>${fmtM(neg.club_release_clause)}</b></div>
+      <div class="dm-kpi-box"><span>Total à Vista</span><b class="neg-val">${fmtM(neg.total_upfront_cost)}</b></div>
+      <div class="dm-kpi-box"><span>Salário Pedido</span><b>R$ ${(neg.salary_asked * 1000).toFixed(0)}k</b></div>
+    </div>
+
+    <div class="fm-panel" style="margin-bottom:10px">
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Exigências e Promessas do Projeto</span><span class="muted">Paciência: ${neg.patience} rodada(s)</span></div>
+      <div class="fm-panel-body">
+        ${(neg.promises || []).map(p => `<div class="factor-row"><span>• ${esc(p.label)}</span><span class="tag-pill blue">Exigência</span></div>`).join("")}
+      </div>
+    </div>
+
+    ${neg.status === "aberta" ? `<div class="fm-panel" style="margin-bottom:10px">
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Enviar Contraproposta</span></div>
+      <div class="fm-panel-body">
+        <div class="fm-grid-2">
+          <div class="field"><label>Salário Oferecido (R$ mi/mês)</label><input type="number" id="cneg-sal" step="0.05" min="0.4" max="3.0" value="${Number(neg.salary_offer).toFixed(2)}" /></div>
+          <div class="field"><label>Duração do Contrato (anos)</label><select id="cneg-yrs"><option value="1" ${neg.years_offer === 1 ? "selected" : ""}>1 ano</option><option value="2" ${neg.years_offer === 2 ? "selected" : ""}>2 anos</option><option value="3" ${neg.years_offer === 3 ? "selected" : ""}>3 anos</option></select></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:6px;cursor:pointer">
+          <input type="checkbox" id="cneg-prom" checked /> Aceitar as exigências esportivas/orçamentárias acima
+        </label>
+        <div class="mt10"><button class="fm-btn sm" onclick="submitCoachCounter()">Enviar Contraproposta</button></div>
+      </div>
+    </div>` : ""}
+
+    <div class="modal-actions">
+      <button class="fm-btn" onclick="sendAction('cancel_coach_negotiation',{})">Encerrar Conversas</button>
+      <button class="fm-btn primary" onclick="sendAction('finalize_coach_negotiation',{})">Assinar Contrato (R$ ${(neg.salary_asked * 1000).toFixed(0)}k/mês • ${neg.years_asked}a)</button>
+    </div>
+  `;
+  modal.classList.add("show");
+}
+
+function submitCoachCounter() {
+  const sal = parseFloat(document.getElementById("cneg-sal")?.value || "1.0");
+  const yrs = parseInt(document.getElementById("cneg-yrs")?.value || "2", 10);
+  const prom = Boolean(document.getElementById("cneg-prom")?.checked);
+  sendAction("counter_coach_negotiation", { salary_offer: sal, years_offer: yrs, accept_promises: prom });
+}
+
+// ---------------- Ações da API & Botão Continuar Inteligente (Anti-Soft-Lock v7) ----------------
 async function loadState() {
   DATA = await api("/api/state");
   CAL_MONTH = Number(DATA.state.date.split("-")[1]);
@@ -460,11 +1111,19 @@ async function loadState() {
   renderAll();
 }
 
-function handleContinueClick() {
+async function handleContinueClick() {
   if (!DATA || DATA.state.game_over) return;
   const tasks = DATA.computed.blocking_tasks || [];
   if (tasks.length > 0) {
     const first = tasks[0];
+    // Trava anti-soft-lock: se a pendência não for executável ou for reforma em etapa passiva, libera e avança!
+    const pr = DATA.state.politics?.pending_reform;
+    const isStaleReform = first.kind === "statute_vote" && (!pr || !["cd_session", "age_session"].includes(pr.stage));
+    if (first.executable === false || isStaleReform) {
+      await sendAction("release_stale_blocking", {});
+      advanceWeek();
+      return;
+    }
     if (first.open_cabinet_modal) {
       openCabinetModal();
     } else {
@@ -499,6 +1158,7 @@ async function resolveEvent(choiceId) {
   if (res.data) DATA = res.data;
   showToast(res.messages, !res.ok);
   renderAll();
+  if (res.vote_result) openVoteModal(res.vote_result);
 }
 
 async function sendAction(kind, extra = {}) {
@@ -506,6 +1166,17 @@ async function sendAction(kind, extra = {}) {
   if (res.data) DATA = res.data;
   showToast(res.messages, !res.ok);
   renderAll();
+  if (res.vote_result) openVoteModal(res.vote_result);
+  if (kind === "start_coach_negotiation" || kind === "counter_coach_negotiation") {
+    if (DATA?.state?.football?.coach_negotiation) openCoachNegModal();
+    else closeModal("modal-coach-neg");
+  }
+  if (kind === "finalize_coach_negotiation" || kind === "cancel_coach_negotiation") {
+    closeModal("modal-coach-neg");
+  }
+  if (ACTIVE_PLAYER_MODAL_ID !== null && document.getElementById("modal-player")?.classList.contains("show")) {
+    openPlayerModal(ACTIVE_PLAYER_MODAL_ID);
+  }
 }
 
 function openNewGame() { document.getElementById("modal-new").classList.add("show"); }
@@ -522,7 +1193,13 @@ async function startNewGame() {
     COMP_YEAR = "current";
     SELECTED_COUNCILOR_ID = null;
     LAST_CABINET_SHOWN_ID = null;
+    CABINET_SELECTED_OPT_ID = null;
     closeCabinetModal();
+    closeModal("modal-club");
+    closeModal("modal-match");
+    closeModal("modal-player");
+    closeModal("modal-vote");
+    closeModal("modal-coach-neg");
     syncLocalBudgetDraft(true);
   }
   showToast(res.messages);
@@ -565,7 +1242,7 @@ function renderAll() {
   document.getElementById("btn-back").disabled = NAV_IDX <= 0;
   document.getElementById("btn-fwd").disabled = NAV_IDX >= NAV_HIST.length - 1;
 
-  // Botão Continuar Inteligente (v6: bloqueadores transformam em 'Responder Pendência (N)')
+  // Botão Continuar Inteligente
   const btnCont = document.getElementById("btn-continue");
   const blockingTasks = c.blocking_tasks || [];
   if (s.game_over) {
@@ -613,6 +1290,7 @@ function renderAll() {
   // Banners urgentes
   const bSlot = document.getElementById("banner-slot");
   const cabActive = s.cabinet && s.cabinet.active;
+  const prActive = s.politics?.pending_reform;
   if (s.game_over) {
     bSlot.innerHTML = `<div class="fm-urgent-banner">
       <div class="tag">Encerramento de Mandato</div>
@@ -636,19 +1314,30 @@ function renderAll() {
     </div>`;
   } else if (cabActive) {
     const dl = cabActive.days_left ?? cabActive.urgencyDays ?? 5;
+    const cLbl = CAB_CAT_LABELS[cabActive.category] || cabActive.category;
     bSlot.innerHTML = `<div class="fm-urgent-banner" style="padding:10px 14px;border-left-color:#f59e0b" data-dl="dl-cabinet-modal">
       <div class="between">
         <div>
-          <div class="tag" style="color:#fcd34d">Evento de Gabinete [${esc(cabActive.category)}] • Prazo: ${dl} dia(s)</div>
+          <div class="tag" style="color:#fcd34d">Evento de Gabinete [${esc(cLbl)}] • Prazo: ${dl} dia(s)</div>
           <b>${esc(cabActive.title)}</b> <span class="muted">(${esc(cabActive.senderRole)})</span>
         </div>
-        <button class="fm-btn primary" onclick="openCabinetModal()">Responder Dilema →</button>
+        <button class="fm-btn primary" onclick="openCabinetModal()">Abrir Dossiê →</button>
       </div>
     </div>`;
     const cabKey = `${cabActive.id}_${cabActive.created_date || ""}`;
     if (!cabActive.deferred && LAST_CABINET_SHOWN_ID !== cabKey) {
       openCabinetModal();
     }
+  } else if (prActive && prActive.awaiting_action && (prActive.stage === "cd_session" || prActive.stage === "age_session") && SCREEN !== "estatuto") {
+    bSlot.innerHTML = `<div class="fm-urgent-banner" style="padding:10px 14px;border-left-color:#3b82f6">
+      <div class="between">
+        <div>
+          <div class="tag" style="color:#93c5fd">Sessão de Votação Convocada — Art. 145</div>
+          <b>${esc(prActive.title || prActive.id)}</b> — pronta para votação no ${prActive.stage === "cd_session" ? "Plenário do CD (260)" : "Plenário da AGE"}!
+        </div>
+        <button class="fm-btn primary" onclick="deepLink('estatuto','reformas','dl-statute-vote')">Abrir Sessão de Votação →</button>
+      </div>
+    </div>`;
   } else if (s.finance.budget_window.open && SCREEN !== "financas") {
     bSlot.innerHTML = `<div class="fm-urgent-banner" style="padding:10px 14px">
       <div class="between">
@@ -671,6 +1360,7 @@ function renderAll() {
   else if (SCREEN === "poderes") root.innerHTML = viewPoderes(curSub);
   else if (SCREEN === "estatuto") root.innerHTML = viewEstatuto(curSub);
   else if (SCREEN === "financas") root.innerHTML = viewFinancas(curSub);
+  else if (SCREEN === "infraestrutura") root.innerHTML = viewInfraestrutura(curSub);
   else if (SCREEN === "elenco") root.innerHTML = viewElenco(curSub);
   else if (SCREEN === "tecnico") root.innerHTML = viewTecnico(curSub);
   else if (SCREEN === "competicoes") root.innerHTML = viewCompeticoes(curSub);
@@ -713,6 +1403,7 @@ function viewHome(sub) {
   }
 
   const nxt = c.next_fixture;
+  const nextRef = c.next_referee;
   const mm = c.match_model, plan = mm.plan, probs = mm.probs;
   const eff = c.budget_effects, ts = c.team_stats;
   const injured = fb.squad.filter(p => p.injured > 0);
@@ -721,17 +1412,17 @@ function viewHome(sub) {
   const recent = fb.history.slice(0, 3).reverse();
   const upc = c.upcoming_fixtures.slice(0, 4);
 
-  // Convenção universal: Mandante SEMPRE à esquerda, Visitante SEMPRE à direita
+  // Convenção universal: Mandante SEMPRE à esquerda, Visitante SEMPRE à direita (todos clicáveis!)
   const spfcSideHtml = nxt ? `
     <div class="mh-side spfc-highlight">
       <div class="spfc-crest lg"><div class="crest-top">SPFC</div><div class="crest-stripes"><i class="r"></i><i class="w"></i><i class="b"></i></div></div>
-      <b>São Paulo <span class="spfc-mini-tag" title="Seu Clube"></span></b>
+      <b>${clubLink("São Paulo")} <span class="spfc-mini-tag" title="Seu Clube"></span></b>
       <span>${nxt.home ? "Mandante" : "Visitante"} • ${esc(fb.coach.name)} (${plan.formation})</span>
     </div>` : "";
   const oppSideHtml = nxt ? `
     <div class="mh-side">
-      <div class="opp-crest">${abbr(nxt.opp)}</div>
-      <b>${esc(nxt.opp)}</b>
+      <div class="opp-crest" style="cursor:pointer" onclick="openClubModal('${escAttr(nxt.opp)}')">${abbr(nxt.opp)}</div>
+      <b>${clubLink(nxt.opp)}</b>
       <span>${nxt.home ? "Visitante" : "Mandante"} • F ${nxt.opp_str} • ${plan.opp_style_label}</span>
     </div>` : "";
   const leftSideHtml = nxt ? (nxt.home ? spfcSideHtml : oppSideHtml) : "";
@@ -756,22 +1447,22 @@ function viewHome(sub) {
             const ht = h.home_team || (h.home ? "São Paulo" : h.opp);
             const at = h.away_team || (h.home ? h.opp : "São Paulo");
             const lbl = h.home
-              ? `<b class="spfc-inline">SPFC</b> × ${esc(at)}`
-              : `${esc(ht)} × <b class="spfc-inline">SPFC</b>`;
+              ? `<b class="spfc-inline">${clubLink("São Paulo")}</b> × ${clubLink(at)}`
+              : `${clubLink(ht)} × <b class="spfc-inline">${clubLink("São Paulo")}</b>`;
             return `<div class="fx-row">
               <span class="muted">${h.date.slice(8)}/${h.date.slice(5, 7)}</span>
               <span class="muted">${h.home ? "M" : "V"}</span>
               <span>${lbl}</span>
-              <span><i class="fx-dot ${h.res}"></i> <b class="num">${esc(h.score)}</b></span>
+              <span><i class="fx-dot ${h.res}"></i> ${matchLink(h.match_id, h.score)}</span>
             </div>`;
           }).join("")}
           ${upc.map(u => {
             const lbl = u.home
-              ? `<b class="spfc-inline">SPFC</b> × ${esc(u.opp)}`
-              : `${esc(u.opp)} × <b class="spfc-inline">SPFC</b>`;
+              ? `<b class="spfc-inline">${clubLink("São Paulo")}</b> × ${clubLink(u.opp)}`
+              : `${clubLink(u.opp)} × <b class="spfc-inline">${clubLink("São Paulo")}</b>`;
             return `<div class="fx-row">
               <span class="muted">${u.date.slice(8)}/${u.date.slice(5, 7)}</span>
-              <span class="tag-pill">${u.tag}</span>
+              <span class="tag-pill" style="cursor:pointer" onclick="goScreen('competicoes','${compSubFromName(u.comp_name || u.tag)}')">${u.tag}</span>
               <span>${lbl}</span>
               <span class="muted">F ${u.opp_str}</span>
             </div>`;
@@ -781,7 +1472,7 @@ function viewHome(sub) {
 
       <div class="match-hero">
         <div class="mh-top">
-          <div class="mh-comp">${nxt ? `${esc(nxt.comp_name)} • ${fmtDateBR(nxt.date)}` : "Sem Jogo Agendado"}</div>
+          <div class="mh-comp">${nxt ? `${compLink(nxt.comp_name)} • ${fmtDateBR(nxt.date)}` : "Sem Jogo Agendado"}</div>
           ${nxt ? `
             <div class="mh-teams">
               ${leftSideHtml}
@@ -789,6 +1480,7 @@ function viewHome(sub) {
                 <div class="vs-tag">VS</div>
                 <div class="vs-loc">${nxt.home ? (s.commercial.next_home_alt_stadium > 0 ? `<span style="color:var(--amber)">Arena Alt. (Show)</span>` : "MorumBIS") : `Mando: ${esc(nxt.opp)}`}</div>
                 <div class="muted">${plan.style_label} • ${plan.mentality_label}</div>
+                ${nextRef ? `<div class="muted" style="font-size:10.5px;margin-top:3px;cursor:pointer" onclick="goScreen('tecnico','arbitragem')">Árb.: <b style="color:#ddd">${esc(nextRef.name)}</b> (${esc(nextRef.profile)})</div>` : ""}
               </div>
               ${rightSideHtml}
             </div>
@@ -816,17 +1508,17 @@ function viewHome(sub) {
           <button class="fm-btn sm" onclick="goScreen('inbox')">Inbox (${c.inbox_count})</button>
         </div>
         <div class="fm-panel-body">
-          <div class="stat-row">
+          <div class="stat-row" style="cursor:pointer" onclick="goScreen('elenco','dm')">
             <div class="stat-ico ${injured.length ? "r" : "g"}">${injured.length}</div>
-            <div><b>Departamento Médico</b><div class="muted">${injured.length ? injured.slice(0, 3).map(p => `${p.name} (${p.injured}J)`).join(", ") : "Nenhum atleta lesionado."}</div></div>
+            <div><b>Departamento Médico (REFFIS)</b><div class="muted">${injured.length ? injured.slice(0, 3).map(p => `${p.name} (${p.injured}J)`).join(", ") : "Nenhum atleta lesionado."}</div></div>
           </div>
-          <div class="stat-row">
+          <div class="stat-row" style="cursor:pointer" onclick="goScreen('financas','visao')">
             <div class="stat-ico ${c.ilc.tone === "bad" || s.finance.transfer_ban || !s.finance.cnd_valid ? "r" : c.ilc.tone === "warn" ? "a" : "g"}">${c.ilc.ilc.toFixed(2).replace(".", ",")}</div>
             <div><b>Liquidez (ILC) &amp; Riscos</b><div class="muted">${s.finance.transfer_ban ? "TRANSFER BAN FIFA ATIVO!" : !s.finance.cnd_valid ? "SEM CND — Cotia sem Lei de Incentivo!" : `Rating ${c.credit_rating.grade} • Juros ${fmtM(c.monthly_interest)}/mês`}</div></div>
           </div>
-          <div class="stat-row">
+          <div class="stat-row" style="cursor:pointer" onclick="goScreen('mercado','scout')">
             <div class="stat-ico ${c.unread_messages > 0 ? "a" : "b"}">${c.unread_messages}</div>
-            <div><b>Mensagens &amp; Scout</b><div class="muted">${c.unread_messages > 0 ? `${c.unread_messages} mensagem(ns) aguardando resposta.` : `Scout (${c.scout_capacity}/100): ${fb.scout.report.length} atletas no relatório.`}</div></div>
+            <div><b>Mensagens &amp; Scout (K ${c.scout_capacity})</b><div class="muted">${c.unread_messages > 0 ? `${c.unread_messages} mensagem(ns) aguardando resposta.` : `Scout: ${fb.scout.report.length} alvos + ${(fb.scout.opportunities || []).length} oportunidades.`}</div></div>
           </div>
         </div>
       </div>
@@ -835,7 +1527,7 @@ function viewHome(sub) {
     <div class="fm-home-grid">
       <div class="fm-panel">
         <div class="fm-panel-hdr">
-          <span class="fm-panel-title">Brasileirão Série A</span>
+          <span class="fm-panel-title">${compLink("brasileirao", "Brasileirão Série A")}</span>
           <button class="fm-btn sm" onclick="goScreen('competicoes','brasileirao')">Tabela</button>
         </div>
         <div style="padding:6px 10px;border-bottom:1px solid var(--border-subtle)">${buildSparkline(fb.position_history)}</div>
@@ -846,7 +1538,7 @@ function viewHome(sub) {
               ${c.brasileirao_table.map((r, i) => {
                 const pos = i + 1;
                 const cls = r.team === "São Paulo" ? "row-spfc" : pos <= 4 ? "zone-lib" : pos <= 6 ? "zone-pre" : pos >= 17 ? "zone-z4" : "";
-                return `<tr class="${cls}"><td>${pos}º</td><td>${esc(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`;
+                return `<tr class="${cls}"><td>${pos}º</td><td>${clubLink(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`;
               }).join("")}
             </tbody>
           </table>
@@ -893,10 +1585,10 @@ function viewHome(sub) {
           <button class="fm-btn sm" onclick="goScreen('conselho','parlamento')">CD (260)</button>
         </div>
         <div class="fm-panel-body">
-          <div class="stat-row"><div class="stat-ico r">PAU</div><div><b>Paulistão</b><div class="muted">${esc(comps.paulistao.result || `${spPau.pts} pts (${spPau.j}/12J)`)}</div></div></div>
-          <div class="stat-row"><div class="stat-ico g">BRA</div><div><b>Brasileirão Série A</b><div class="muted">${c.brasileirao_pos}º lugar • Rodada ${comps.brasileirao.round}/38</div></div></div>
-          <div class="stat-row"><div class="stat-ico a">CDB</div><div><b>Copa do Brasil</b><div class="muted">${esc(comps.copa_brasil.result || (comps.copa_brasil.stage_idx < 5 ? comps.copa_brasil.stages[comps.copa_brasil.stage_idx] : "Concluída"))}</div></div></div>
-          <div class="stat-row"><div class="stat-ico b">CON</div><div><b>${esc(comps.continental.name)}</b><div class="muted">${esc(comps.continental.result || (comps.continental.ko_stage_idx < 4 && comps.continental.current_pairs.length ? comps.continental.ko_stages[comps.continental.ko_stage_idx] : "Fase de Grupos"))}</div></div></div>
+          <div class="stat-row"><div class="stat-ico r">PAU</div><div><b>${compLink("paulistao", "Paulistão (8R / Potes)")}</b><div class="muted">${esc(comps.paulistao.result || `${spPau.pts} pts (${spPau.j}/8J)`)}</div></div></div>
+          <div class="stat-row"><div class="stat-ico g">BRA</div><div><b>${compLink("brasileirao", "Brasileirão Série A")}</b><div class="muted">${c.brasileirao_pos}º lugar • Rodada ${comps.brasileirao.round}/38</div></div></div>
+          <div class="stat-row"><div class="stat-ico a">CDB</div><div><b>${compLink("copa_brasil", "Copa do Brasil")}</b><div class="muted">${esc(comps.copa_brasil.result || (comps.copa_brasil.stage_idx < 5 ? comps.copa_brasil.stages[comps.copa_brasil.stage_idx] : "Concluída"))}</div></div></div>
+          <div class="stat-row"><div class="stat-ico b">CON</div><div><b>${compLink(comps.continental.name)}</b><div class="muted">${esc(comps.continental.result || (comps.continental.ko_stage_idx < 4 && comps.continental.current_pairs.length ? comps.continental.ko_stages[comps.continental.ko_stage_idx] : "Fase de Grupos"))}</div></div></div>
           <div class="stat-row"><div class="stat-ico">${s.politics.impeachment_risk}%</div><div><b>Risco de Destituição</b><div class="muted">Apoio CD: ${c.cd_approval}% • Sócios: ${s.metrics.associados}/100</div></div></div>
         </div>
       </div>
@@ -929,14 +1621,14 @@ function viewCalendario(sub) {
               const ht = m.home_team || (m.home ? "São Paulo" : m.title);
               const at = m.away_team || (m.home ? m.title : "São Paulo");
               const matchupHtml = m.home
-                ? `<b class="spfc-inline">${esc(ht)}</b> × ${esc(at)}`
-                : `${esc(ht)} × <b class="spfc-inline">${esc(at)}</b>`;
+                ? `<b class="spfc-inline">${clubLink(ht)}</b> × ${clubLink(at)}`
+                : `${clubLink(ht)} × <b class="spfc-inline">${clubLink(at)}</b>`;
               return `<tr class="${m.date === s.date ? "row-spfc" : ""}">
                 <td class="num">${fmtDateBR(m.date)}</td>
-                <td><span class="tag-pill">${m.tag}</span></td>
+                <td><span class="tag-pill" style="cursor:pointer" onclick="goScreen('competicoes','${compSubFromName(m.subtitle || m.tag)}')">${m.tag}</span></td>
                 <td class="muted">${esc(m.subtitle)}</td>
                 <td>${matchupHtml}</td>
-                <td>${m.played ? `<b class="num">${esc(m.score)}</b>` : `<span class="muted">Agendado</span>`}</td>
+                <td>${m.played ? matchLink(m.match_id, m.score) : `<span class="muted">Agendado</span>`}</td>
               </tr>`;
             }).join("")}
           </tbody>
@@ -964,7 +1656,12 @@ function viewCalendario(sub) {
       <div class="cal-day-num"><span>${d}</span>${isToday ? `<span class="tag-pill bad" style="padding:0 4px;font-size:9px">HOJE</span>` : ""}</div>
       ${evs.map(e => {
         const tipTitle = e.full_title ? `${e.subtitle}: ${e.full_title}` : e.subtitle;
-        return `<div class="cal-chip ${e.tag}" title="${esc(tipTitle)}">
+        const clickAct = e.played && e.match_id
+          ? `onclick="openMatchReportModal(${e.match_id})"`
+          : (e.kind === "match" && (e.home_team || e.away_team)
+              ? `onclick="openClubModal('${escAttr(e.home ? e.away_team : e.home_team)}')"`
+              : "");
+        return `<div class="cal-chip ${e.tag}" style="${clickAct ? "cursor:pointer" : ""}" ${clickAct} title="${esc(tipTitle)}">
           <b>${e.tag}</b> ${esc(e.title)}${e.played && e.score ? ` <b>(${esc(e.score)})</b>` : ""}
         </div>`;
       }).join("")}
@@ -984,13 +1681,13 @@ function viewCalendario(sub) {
     </div>
     <div class="fm-panel-body">
       <div class="flex-row" style="margin-bottom:8px;font-size:11px">
-        <span class="cal-chip PAU">PAU Paulistão</span>
+        <span class="cal-chip PAU">PAU Paulistão (8R)</span>
         <span class="cal-chip BRA">BRA Brasileirão (38R)</span>
         <span class="cal-chip CDB">CDB Copa do Brasil</span>
         <span class="cal-chip SUL">SUL/LIB Continental</span>
         <span class="cal-chip CD">CD Reunião / Contas</span>
         <span class="cal-chip ORÇ">ORÇ Janela Orçamentária</span>
-        <span class="muted" style="margin-left:auto">Convenção: <b>Mandante × Visitante</b></span>
+        <span class="muted" style="margin-left:auto">Clique em jogos realizados para abrir o Relatório Completo</span>
       </div>
       <div class="cal-grid">
         ${["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"].map(w => `<div class="cal-dow">${w}</div>`).join("")}
@@ -1001,9 +1698,18 @@ function viewCalendario(sub) {
 }
 
 // ==========================================================================
-// 3. CAIXA DE ENTRADA (DEEP-LINKING OBRIGATÓRIO + PENDÊNCIAS BLOQUEANTES)
+// 3. CAIXA DE ENTRADA (DEEP-LINKING, DM VISUAL CARD & EXECUTIVOS ATIVOS v7)
 // ==========================================================================
 function messageDeepLinkBtn(m) {
+  if (m.deep_link && m.deep_link.screen) {
+    return `<button class="fm-btn sm" onclick="deepLink('${escAttr(m.deep_link.screen)}','${escAttr(m.deep_link.sub || "")}','${escAttr(m.deep_link.target || "")}')">${esc(m.deep_link.label || "Abrir →")}</button>`;
+  }
+  if (m.sender_type === "dm") {
+    return `<button class="fm-btn sm" onclick="deepLink('elenco','dm')">Abrir DM →</button>`;
+  }
+  if (m.sender_type === "executivo") {
+    return `<button class="fm-btn sm" onclick="deepLink('poderes','executiva')">Abrir Executiva →</button>`;
+  }
   if (m.sender_type === "ca") {
     return `<button class="fm-btn sm" onclick="deepLink('poderes','ca','dl-ca-indep')">Abrir CA →</button>`;
   }
@@ -1023,14 +1729,16 @@ function messageDeepLinkBtn(m) {
   return "";
 }
 
-function renderMessageCards(msgs) {
-  if (!msgs || !msgs.length) return `<div class="muted">Nenhuma mensagem recebida recentemente. Mensagens de conselheiros, membros do CA, técnico e atletas chegam esporadicamente conforme o contexto do clube.</div>`;
-  const typeLbl = { ca: "Conselho de Administração", conselheiro: "Conselho Deliberativo", tecnico: "Comissão Técnica", jogador: "Elenco" };
-  return msgs.map(m => `
-    <div class="msg-card ${m.sender_type} ${m.status !== "pendente" ? "done" : ""}">
+function renderDmInboxCard(m) {
+  const rep = m.dm_report || {};
+  const mods = rep.modifiers || {};
+  const inj = rep.injuries || [];
+  const activeInj = rep.active_injured || [];
+  return `
+    <div class="msg-card dm">
       <div class="between">
         <div>
-          <span class="tag-pill">${typeLbl[m.sender_type] || m.sender_type}</span>
+          <span class="tag-pill good">REFFIS Plus • Relatório Mensal do DM</span>
           <b style="margin-left:6px">${esc(m.sender_name)}</b>
           <span class="muted">• ${esc(m.sender_role)}</span>
         </div>
@@ -1040,18 +1748,64 @@ function renderMessageCards(msgs) {
         </div>
       </div>
       <div style="font-weight:700;margin:6px 0 4px">${esc(m.subject)}</div>
-      <p style="font-size:12.5px;color:#ddd6dc;margin-bottom:8px">${annotateFinancialTerms(m.body)}</p>
-      ${m.status === "pendente" ? `
-        <div class="choice-grid">
-          ${m.choices.map(ch => `
-            <button class="choice-item" onclick="sendAction('reply_message',{msg_id:${m.id},choice_id:'${ch.id}'})">
-              <b>${esc(ch.label)}</b><small>${annotateFinancialTerms(ch.hint)}</small>
-            </button>
-          `).join("")}
-        </div>
-      ` : `<div class="muted">✓ Respondida: ${annotateFinancialTerms(m.reply_note || "")}</div>`}
+      <div class="dm-kpi-row">
+        <div class="dm-kpi-box"><span>Lesões no Mês</span><b style="color:${(rep.actual_injuries || 0) > (rep.expected_injuries || 1) ? "#ff8a90" : "var(--green)"}">${rep.actual_injuries ?? 0} <span class="muted" style="font-size:10px">(esp. ${Number(rep.expected_injuries || 0).toFixed(1)})</span></b></div>
+        <div class="dm-kpi-box"><span>Carga Física</span><b>${esc(rep.workload_label || "Normal")} (${rep.matches_played ?? 0}J)</b></div>
+        <div class="dm-kpi-box"><span>Mod. Lesões Musc.</span><b style="color:${(mods.muscle_injury_change_pct || 0) <= 0 ? "var(--green)" : "#ff8a90"}">${(mods.muscle_injury_change_pct || 0) > 0 ? "+" : ""}${Number(mods.muscle_injury_change_pct || 0).toFixed(1)}%</b></div>
+        <div class="dm-kpi-box"><span>Tempo Recuperação</span><b style="color:${(mods.recovery_time_change_pct || 0) <= 0 ? "var(--green)" : "#ff8a90"}">${(mods.recovery_time_change_pct || 0) > 0 ? "+" : ""}${Number(mods.recovery_time_change_pct || 0).toFixed(1)}%</b></div>
+      </div>
+      <div class="muted" style="font-size:11.5px;margin-bottom:6px">
+        Base dos modificadores: <b>CT Barra Funda Nv.${mods.ct_level || 3}</b> (Tech ${mods.ct_tech || 68}) + <b>${esc(mods.chief_name || "REFFIS")}</b> (Nv.${mods.chief_skill || 68}) + Orçamento de Operação/DM.
+      </div>
+      ${inj.length ? `<table class="fm-table" style="margin-top:4px">
+        <thead><tr><th>Atleta</th><th>Pos</th><th>Tipo</th><th>Gravidade</th><th>Retorno Est.</th></tr></thead>
+        <tbody>${inj.map(x => `<tr><td><b>${esc(x.name)}</b></td><td><span class="tag-pill">${x.pos}</span></td><td>${esc(x.kind)}</td><td><span class="tag-pill ${x.severity === "Grave" ? "bad" : x.severity === "Moderada" ? "warn" : "blue"}">${esc(x.severity)}</span></td><td class="num">${x.games} jogo(s)</td></tr>`).join("")}</tbody>
+      </table>` : `<div style="font-size:12px;color:#86efac">✓ Nenhuma nova lesão registrada neste mês! ${activeInj.length ? `Ainda em transição no DM: ${activeInj.map(a => `${a.name} (${a.games_left}J)`).join(", ")}.` : "Departamento Médico zerado."}</div>`}
     </div>
-  `).join("");
+  `;
+}
+
+function renderMessageCards(msgs) {
+  if (!msgs || !msgs.length) return `<div class="muted">Nenhuma mensagem recebida recentemente. Mensagens de diretores executivos, conselheiros, membros do CA, DM, técnico e atletas chegam conforme o contexto do clube.</div>`;
+  const typeLbl = {
+    ca: "Conselho de Administração",
+    conselheiro: "Conselho Deliberativo",
+    tecnico: "Comissão Técnica",
+    jogador: "Elenco",
+    executivo: "Diretoria Executiva",
+    dm: "Departamento Médico",
+  };
+  const toneBadge = { elogio: ["good", "Elogio"], alerta: ["warn", "Alerta"], critica: ["bad", "Crítica"], cobranca: ["bad", "Cobrança"] };
+  return msgs.map(m => {
+    if (m.sender_type === "dm" && m.dm_report) return renderDmInboxCard(m);
+    const tb = m.tone && toneBadge[m.tone] ? `<span class="tag-pill ${toneBadge[m.tone][0]}" style="margin-left:4px">${toneBadge[m.tone][1]}</span>` : "";
+    return `
+      <div class="msg-card ${m.sender_type} ${m.status !== "pendente" ? "done" : ""}">
+        <div class="between">
+          <div>
+            <span class="tag-pill">${typeLbl[m.sender_type] || m.sender_type}</span>${tb}
+            <b style="margin-left:6px">${esc(m.sender_name)}</b>
+            <span class="muted">• ${esc(m.sender_role)}</span>
+          </div>
+          <div class="flex-row">
+            ${messageDeepLinkBtn(m)}
+            <span class="muted">${fmtDateBR(m.date)}</span>
+          </div>
+        </div>
+        <div style="font-weight:700;margin:6px 0 4px">${esc(m.subject)}</div>
+        <p style="font-size:12.5px;color:#ddd6dc;margin-bottom:8px">${annotateFinancialTerms(m.body)}</p>
+        ${m.status === "pendente" && (m.choices || []).length ? `
+          <div class="choice-grid">
+            ${m.choices.map(ch => `
+              <button class="choice-item" onclick="sendAction('reply_message',{msg_id:${m.id},choice_id:'${ch.id}'})">
+                <b>${esc(ch.label)}</b><small>${annotateFinancialTerms(ch.hint)}</small>
+              </button>
+            `).join("")}
+          </div>
+        ` : m.reply_note ? `<div class="muted">✓ Respondida: ${annotateFinancialTerms(m.reply_note || "")}</div>` : ""}
+      </div>
+    `;
+  }).join("");
 }
 
 function viewInbox(sub) {
@@ -1086,9 +1840,17 @@ function viewInbox(sub) {
   }
   if (s.politics.pending_reform) {
     const pr = s.politics.pending_reform;
-    pend.push({ cat: "Estatuto", title: `Tramitação de Reforma: ${pr.title || pr.id}`, desc: `Etapa atual: ${pr.stage || "Plenário"} (${pr.days_left}d restantes).`, action: "deepLink('estatuto','reformas','dl-statute-vote')", btn: "Abrir Votação →" });
+    const isActionable = pr.awaiting_action && (pr.stage === "cd_session" || pr.stage === "age_session");
+    pend.push({
+      cat: "Estatuto",
+      title: `Reforma: ${pr.title || pr.id}`,
+      desc: isActionable
+        ? `Sessão convocada (${pr.stage === "cd_session" ? "CD 260" : "AGE"}) — pronta para votação imediata!`
+        : `Etapa passiva (${pr.stage}, ${pr.days_left}d restantes) — avance o calendário normalmente.`,
+      action: "deepLink('estatuto','reformas','dl-statute-vote')",
+      btn: isActionable ? "Abrir Votação →" : "Acompanhar →",
+    });
   }
-  // Cada oferta comercial com deep-link direto ao seu card!
   (s.commercial.pending_offers || []).forEach(o => {
     const dl = o.days_left ?? 14;
     pend.push({
@@ -1099,13 +1861,15 @@ function viewInbox(sub) {
       btn: "Analisar Proposta →",
     });
   });
-  // Cada proposta de venda de atleta com deep-link direto ao seu card!
   (s.football.incoming_offers || []).forEach(o => {
     const dl = o.days_left ?? 10;
+    const isLoan = o.offer_type === "loan";
     pend.push({
-      cat: "Mercado",
-      title: `Oferta por ${o.player_name} → ${o.buyer} (${fmtM(o.amount)})`,
-      desc: `Entrada ${fmtM(o.upfront)} + ${o.months}x ${fmtM(o.monthly)} (elegível para FIDC) • Expira em ${dl} dia(s).`,
+      cat: isLoan ? "Empréstimo" : "Mercado",
+      title: `${isLoan ? "Empréstimo" : "Oferta"} por ${o.player_name} → ${o.buyer} (${fmtM(o.amount)})`,
+      desc: isLoan
+        ? `Taxa à vista ${fmtM(o.upfront)} + ${o.salary_cov_pct || 90}% do salário coberto • Expira em ${dl} dia(s).`
+        : `Entrada ${fmtM(o.upfront)} + ${o.months}x ${fmtM(o.monthly)} (elegível para FIDC) • Expira em ${dl} dia(s).`,
       action: `deepLink('mercado','propostas','dl-tr-offer-${o.id}')`,
       btn: "Ir para Mercado →",
     });
@@ -1134,7 +1898,7 @@ function viewInbox(sub) {
       </div>` : ""}
 
       <div class="fm-panel">
-        <div class="fm-panel-hdr"><span class="fm-panel-title">Mensagens Diretas — Conselheiros, CA, Técnico e Jogadores (${(s.messages || []).length})</span></div>
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Mensagens Diretas — Executivos, DM, Conselheiros, CA, Técnico &amp; Elenco (${(s.messages || []).length})</span></div>
         <div class="fm-panel-body scroll-box">${renderMessageCards(s.messages || [])}</div>
       </div>
 
@@ -1143,7 +1907,7 @@ function viewInbox(sub) {
         <div class="fm-panel-body tight">
           ${cabHist.slice(0, 6).map(h => `
             <div class="stat-row">
-              <span class="cab-cat-pill ${esc(h.category)}">${esc(h.category)}</span>
+              <span class="cab-cat-pill ${esc(h.category)}">${esc(CAB_CAT_LABELS[h.category] || h.category)}</span>
               <div style="flex:1">
                 <b>${esc(h.title)}</b> → <span style="color:#86efac">${esc(h.chosen_label)}</span>
                 <div class="muted">${fmtDateBR(h.date)} • ${annotateFinancialTerms(h.effects_summary || "")}</div>
@@ -1178,7 +1942,7 @@ function setParlMode(m) { PARL_MODE = m; renderAll(); }
 function selectCouncilor(id) { SELECTED_COUNCILOR_ID = id; renderAll(); }
 function setCdFilter(k, v) { CD_FILTER[k] = v; renderAll(); }
 
-function buildParliamentSVG(councilors, factions) {
+function buildParliamentSVG(councilors, factions, opts = {}) {
   // 8 arcos concêntricos somando EXATAMENTE 260 assentos (como o hemiciclo do Poder360)
   const rowCounts = [19, 23, 27, 31, 35, 38, 42, 45]; // soma = 260
   const cx = 310, cy = 285;
@@ -1195,6 +1959,8 @@ function buildParliamentSVG(councilors, factions) {
   });
   coords.sort((a, b) => (b.ang - a.ang) || (a.r - b.r));
 
+  const mode = opts.forceMode || PARL_MODE;
+  const seatVotes = opts.seatVotes || null;
   const facOrder = Object.fromEntries(factions.map((f, i) => [f.id, i]));
   const facColor = Object.fromEntries(factions.map(f => [f.id, f.color || "#999"]));
   const facName = Object.fromEntries(factions.map(f => [f.id, f.name || f.id]));
@@ -1204,30 +1970,37 @@ function buildParliamentSVG(councilors, factions) {
     const pt = coords[idx] || { x: cx, y: cy };
     const fCol = facColor[m.faction] || "#888";
     const fLbl = facName[m.faction] || m.faction;
+    const voteVal = seatVotes ? seatVotes[String(m.id)] : m.last_vote;
     let fill = fCol;
-    if (PARL_MODE === "vote") {
-      fill = m.last_vote === "Sim" ? "#22c55e" : m.last_vote === "Não" ? "#ef4444" : m.last_vote === "Ausente" ? "#64748b" : m.last_vote === "Impedido" ? "#f59e0b" : "#3f3740";
-    } else if (PARL_MODE === "type") {
+    if (mode === "vote") {
+      if (voteVal === "Sim") fill = "#22c55e";
+      else if (voteVal === "Não") fill = "#ef4444";
+      else if (voteVal === "Abstenção" || voteVal === "Ausente") fill = "#94a3b8";
+      else if (voteVal === "Impedido") fill = "#f59e0b";
+      else fill = "#3f3740";
+    } else if (mode === "type") {
       fill = m.type === "vitalicio" ? "#f59e0b" : "#3b82f6";
     }
-    const sel = m.id === SELECTED_COUNCILOR_ID ? "sel" : "";
+    const sel = !opts.forceMode && m.id === SELECTED_COUNCILOR_ID ? "sel" : "";
     const supColor = m.support >= 60 ? "#86efac" : m.support >= 45 ? "#fcd34d" : "#fca5a5";
     const mandLbl = m.type === "vitalicio" ? "Vitalício" : "Eleito";
+    const voteColor = voteVal === "Sim" ? "#22c55e" : voteVal === "Não" ? "#ef4444" : "#94a3b8";
     const tipHtml = esc(
       `<div class="parl-tt-hdr"><span class="tt-title" style="margin:0">${esc(m.name)}</span><span style="font-size:10px;color:#aaa">#${m.id}</span></div>` +
       `<div class="parl-tt-row"><span>Bloco Político</span><b><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${fCol};margin-right:4px"></span>${esc(fLbl)}</b></div>` +
       `<div class="parl-tt-row"><span>Mandato</span><b>${mandLbl}</b></div>` +
       `<div class="parl-tt-row"><span>Apoio à Gestão</span><b style="color:${supColor}">${Number(m.support).toFixed(1).replace(".", ",")}%</b></div>` +
-      (m.last_vote ? `<div class="parl-tt-row"><span>Último Voto</span><b>${esc(m.last_vote)}</b></div>` : "") +
-      `<div class="tt-impact" style="margin-top:4px;padding-top:4px">Clique para abrir a ficha detalhada e articulação.</div>`
+      (voteVal ? `<div class="parl-tt-row"><span>Voto Nominal</span><b style="color:${voteColor}">${esc(voteVal === "Sim" ? "Favorável (Sim)" : voteVal === "Não" ? "Contrário (Não)" : "Abstenção")}</b></div>` : "") +
+      (!opts.forceMode ? `<div class="tt-impact" style="margin-top:4px;padding-top:4px">Clique para abrir a ficha detalhada e articulação.</div>` : "")
     );
-    return `<circle class="parl-dot ${sel}" cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="7.4" fill="${fill}" data-tip-html="${tipHtml}" onclick="selectCouncilor(${m.id})"></circle>`;
+    const clickAttr = opts.forceMode ? "" : `onclick="selectCouncilor(${m.id})"`;
+    return `<circle class="parl-dot ${sel}" cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="7.4" fill="${fill}" data-tip-html="${tipHtml}" ${clickAttr}></circle>`;
   }).join("");
 
   const vitN = councilors.filter(x => x.type === "vitalicio").length;
   const eleN = councilors.length - vitN;
 
-  return `<svg class="parl-svg" data-dl="dl-hemiciclo" viewBox="0 0 620 315" xmlns="http://www.w3.org/2000/svg">
+  return `<svg class="parl-svg" ${opts.forceMode ? "" : 'data-dl="dl-hemiciclo"'} viewBox="0 0 620 315" xmlns="http://www.w3.org/2000/svg">
     ${dots}
     <!-- Escudo SPFC estilizado no centro da base -->
     <g transform="translate(287, 198)">
@@ -1255,16 +2028,17 @@ function viewConselho(sub) {
       <div class="fm-panel-body tight">
         ${pol.vote_log.length ? `
           <table class="fm-table">
-            <thead><tr><th>Data</th><th>Órgão</th><th>Matéria</th><th>Quórum</th><th>Placar</th><th>Resultado</th></tr></thead>
+            <thead><tr><th>Data</th><th>Órgão</th><th>Matéria</th><th>Quórum</th><th>Placar</th><th>Resultado</th><th></th></tr></thead>
             <tbody>
-              ${pol.vote_log.map(v => `
+              ${pol.vote_log.map((v, idx) => `
                 <tr>
                   <td>${fmtDateBR(v.date)}</td>
                   <td><span class="tag-pill">${esc(v.orgao)}</span></td>
                   <td><b>${esc(v.title)}</b></td>
                   <td class="muted">${esc(v.quorum_label || (v.casting_vote ? "Voto de minerva" : "Maioria"))}</td>
-                  <td class="num"><b>${v.yes}</b> × ${v.no}${v.absent != null ? ` <span class="muted">(${v.absent} aus.)</span>` : ""}</td>
+                  <td class="num"><b class="pos-val">${v.yes}</b> × <b class="neg-val">${v.no}</b>${(v.abstain ?? v.absent) != null ? ` <span class="muted">(${v.abstain ?? v.absent} abst.)</span>` : ""}</td>
                   <td><span class="tag-pill ${v.approved ? "good" : "bad"}">${v.approved ? "APROVADO" : "REJEITADO"}</span></td>
+                  <td>${v.orgao === "Conselho Deliberativo" && v.seat_votes ? `<button class="fm-btn sm" onclick="openVoteModalByIndex(${idx})">Ver Hemiciclo</button>` : ""}</td>
                 </tr>
               `).join("")}
             </tbody>
@@ -1341,7 +2115,27 @@ function viewConselho(sub) {
   // Sub-aba principal: PARLAMENTO DE 260 BOLINHAS
   const selC = all.find(x => x.id === SELECTED_COUNCILOR_ID) || all[0];
   const selFac = selC ? facMap[selC.faction] : null;
-  const lastCdVote = pol.vote_log.find(v => v.orgao === "Conselho Deliberativo");
+  const lastCdVote = pol.last_cd_vote || pol.vote_log.find(v => v.orgao === "Conselho Deliberativo");
+  const voteBarHtml = (PARL_MODE === "vote" && lastCdVote) ? (() => {
+    const yes = Number(lastCdVote.yes || 0), no = Number(lastCdVote.no || 0), abs = Number(lastCdVote.abstain ?? lastCdVote.absent ?? 0);
+    const needed = Number(lastCdVote.needed || 131), tot = Math.max(1, yes + no + abs);
+    return `<div style="width:100%;max-width:580px;margin:8px auto 2px;padding:8px 10px;background:#131013;border:1px solid var(--border);border-radius:5px">
+      <div class="between" style="font-size:11.5px;margin-bottom:5px">
+        <span><b>${esc(lastCdVote.title)}</b></span>
+        <span class="tag-pill ${lastCdVote.approved ? "good" : "bad"}">${lastCdVote.approved ? "APROVADO" : "REJEITADO"}</span>
+      </div>
+      <div class="vote-bar-stack" style="margin:4px 0">
+        <div style="width:${(yes / tot) * 100}%;background:#22c55e"></div>
+        <div style="width:${(no / tot) * 100}%;background:#ef4444"></div>
+        <div style="width:${(abs / tot) * 100}%;background:#94a3b8"></div>
+        <div class="vote-quorum-line" style="left:${Math.min(99, Math.round((needed / tot) * 100))}%" title="Quórum exigido: ${needed}"></div>
+      </div>
+      <div class="between muted" style="font-size:11px">
+        <span><span class="party-dot" style="background:#22c55e"></span>Favorável: <b style="color:#86efac">${yes}</b> &nbsp; <span class="party-dot" style="background:#ef4444"></span>Contrário: <b style="color:#fca5a5">${no}</b> &nbsp; <span class="party-dot" style="background:#94a3b8"></span>Abstenção: <b style="color:#cbd5e1">${abs}</b></span>
+        <span>Quórum: <b style="color:#fbbf24">${needed}</b></span>
+      </div>
+    </div>`;
+  })() : "";
 
   return `
     <div class="parl-layout">
@@ -1355,9 +2149,10 @@ function viewConselho(sub) {
           </div>
         </div>
         <div class="parl-svg-wrap">
-          ${buildParliamentSVG(all, pol.factions)}
-          ${PARL_MODE === "vote" ? `<div class="muted" style="margin-top:4px">${lastCdVote ? `Última votação: <b>${esc(lastCdVote.title)}</b> (${lastCdVote.yes} Sim • ${lastCdVote.no} Não • ${lastCdVote.absent} Aus/Imp)` : "Nenhuma votação realizada ainda no CD."}</div>` : ""}
-          ${PARL_MODE === "type" ? `<div class="muted" style="margin-top:4px"><span class="party-dot" style="background:#f59e0b"></span>Vitalícios (160) &nbsp; <span class="party-dot" style="background:#3b82f6"></span>Eleitos (100)</div>` : ""}
+          ${buildParliamentSVG(all, pol.factions, PARL_MODE === "vote" && lastCdVote?.seat_votes ? { seatVotes: lastCdVote.seat_votes } : {})}
+          ${voteBarHtml}
+          ${PARL_MODE === "vote" && !lastCdVote ? `<div class="muted" style="margin-top:4px">Nenhuma votação nominal realizada ainda no Conselho Deliberativo.</div>` : ""}
+          ${PARL_MODE === "type" ? `<div class="muted" style="margin-top:4px"><span class="party-dot" style="background:#f59e0b"></span>Vitalícios (${s.statute.cd_vitalicios}) &nbsp; <span class="party-dot" style="background:#3b82f6"></span>Eleitos (${s.statute.cd_eleitos})</div>` : ""}
         </div>
 
         <!-- TABELA DE PARTIDOS / GRUPOS NO ESTILO PODER360 -->
@@ -1409,7 +2204,6 @@ function viewConselho(sub) {
                 <div class="factor-row"><span>Gênero / Idade</span><b>${selC.gender === "F" ? "Feminino" : "Masculino"} • ${selC.age} anos</b></div>
                 <div class="factor-row"><span>Apoio à Presidência</span><b class="num">${selC.support}%</b></div>
                 <div class="factor-row"><span>Último Voto Nominal</span><b>${selC.last_vote || "Nenhuma votação"}</b></div>
-                <div class="factor-row"><span>Personalidade</span><span class="muted">Previsto na próxima etapa</span></div>
               </div>
             ` : ""}
           </div>
@@ -1420,7 +2214,7 @@ function viewConselho(sub) {
           <div class="fm-panel-body">
             <div class="factor-row"><span>Apoio Médio Geral</span><b class="num">${c.cd_approval}%</b></div>
             <div class="factor-row"><span>Maioria Absoluta (Reformas)</span><b class="num">131 votos</b></div>
-            <div class="factor-row"><span>Quórum 2/3 (Destituição)</span><b class="num">174 votos</b></div>
+            <div class="factor-row"><span>Quórum 2/3 (Destituição / Novo Estádio)</span><b class="num">174 votos</b></div>
             <div class="factor-row"><span>Quórum 75% (Separação / SAF)</span><b class="num">195 votos</b></div>
             <div class="factor-row"><span>Risco de Destituição</span><b class="num" style="color:${pol.impeachment_risk >= 50 ? "#ff7b82" : "var(--green)"}">${pol.impeachment_risk}%</b></div>
           </div>
@@ -1431,42 +2225,54 @@ function viewConselho(sub) {
 }
 
 // ==========================================================================
-// 5. PODERES & DIRETORIA (INTEGRADA COM COMUNICAÇÕES DO CA E CONSELHEIROS)
+// 5. PODERES & DIRETORIA (INTEGRADA COM EXECUTIVOS ATIVOS, CA E CONSELHEIROS)
 // ==========================================================================
 function viewPoderes(sub) {
   const s = DATA.state, c = DATA.computed, pol = s.politics;
   const roles = DATA.catalog.exec_roles;
   const govMsgs = (s.messages || []).filter(m => m.sender_type === "ca" || m.sender_type === "conselheiro").slice(0, 4);
+  const execMsgs = (s.messages || []).filter(m => m.sender_type === "executivo").slice(0, 5);
+  const profLbl = { austero: "Austero", tecnocrata: "Tecnocrata", agressivo: "Agressivo", formador: "Formador", conciliador: "Conciliador", rigoroso: "Rigoroso", comercial: "Comercial", tecnico: "Técnico" };
 
   if (sub === "executiva") {
-    return `<div class="fm-grid-2">
-      <div class="fm-panel">
-        <div class="fm-panel-hdr"><span class="fm-panel-title">Diretoria Executiva Contratada (${pol.executives.length}/${s.statute.limite_diretores_exec})</span></div>
-        <div class="fm-panel-body tight">
-          <table class="fm-table">
-            <thead><tr><th>Pasta</th><th>Profissional</th><th>Nível</th><th>Salário</th><th></th></tr></thead>
-            <tbody>
-              ${pol.executives.map(e => `
-                <tr><td>${esc(roles[e.role] || e.role)}</td><td><b>${esc(e.name)}</b></td><td class="num"><b>${e.skill}</b></td><td class="num">R$ ${(e.salary * 1000).toFixed(0)}k</td>
-                <td><button class="fm-btn sm" onclick="sendAction('fire_exec',{role:'${e.role}'})">Dispensar</button></td></tr>
-              `).join("")}
-            </tbody>
-          </table>
+    return `<div style="display:flex;flex-direction:column;gap:12px">
+      <div class="fm-grid-2">
+        <div class="fm-panel">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Diretoria Executiva Contratada (${pol.executives.length}/${s.statute.limite_diretores_exec})</span></div>
+          <div class="fm-panel-body tight">
+            <table class="fm-table">
+              <thead><tr><th>Pasta</th><th>Profissional</th><th>Perfil</th><th>Nível</th><th>Salário</th><th></th></tr></thead>
+              <tbody>
+                ${pol.executives.map(e => `
+                  <tr><td>${esc(roles[e.role] || e.role)}</td><td><b>${esc(e.name)}</b></td><td><span class="tag-pill blue">${esc(profLbl[e.perfil] || e.perfil || "Técnico")}</span></td><td class="num"><b>${e.skill}</b></td><td class="num">R$ ${(e.salary * 1000).toFixed(0)}k</td>
+                  <td><button class="fm-btn sm" onclick="sendAction('fire_exec',{role:'${e.role}'})">Dispensar</button></td></tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="fm-panel" data-dl="dl-exec-futebol">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Candidatos no Mercado (Aval do CA — Art. 106 'r')</span></div>
+          <div class="fm-panel-body tight scroll-box">
+            <table class="fm-table">
+              <thead><tr><th>Profissional / Pasta</th><th>Perfil</th><th>Nível</th><th>Salário</th><th></th></tr></thead>
+              <tbody>
+                ${pol.exec_candidates.map(ec => `
+                  <tr><td><b>${esc(ec.name)}</b><div class="muted">${esc(roles[ec.role] || ec.role)}</div></td><td><span class="tag-pill">${esc(profLbl[ec.perfil] || ec.perfil || "Técnico")}</span></td><td class="num"><b>${ec.skill}</b></td><td class="num">R$ ${(ec.salary * 1000).toFixed(0)}k</td>
+                  <td><button class="fm-btn sm primary" onclick="sendAction('hire_exec',{name:'${escAttr(ec.name)}'})">Submeter ao CA</button></td></tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
-      <div class="fm-panel" data-dl="dl-exec-futebol">
-        <div class="fm-panel-hdr"><span class="fm-panel-title">Candidatos no Mercado (Aval do CA — Art. 106 'r')</span></div>
-        <div class="fm-panel-body tight scroll-box">
-          <table class="fm-table">
-            <thead><tr><th>Profissional / Pasta</th><th>Nível</th><th>Salário</th><th></th></tr></thead>
-            <tbody>
-              ${pol.exec_candidates.map(ec => `
-                <tr><td><b>${esc(ec.name)}</b><div class="muted">${esc(roles[ec.role] || ec.role)}</div></td><td class="num"><b>${ec.skill}</b></td><td class="num">R$ ${(ec.salary * 1000).toFixed(0)}k</td>
-                <td><button class="fm-btn sm primary" onclick="sendAction('hire_exec',{name:'${ec.name.replace(/'/g, "\\'")}'})">Submeter ao CA</button></td></tr>
-              `).join("")}
-            </tbody>
-          </table>
+
+      <div class="fm-panel">
+        <div class="fm-panel-hdr">
+          <span class="fm-panel-title">Despachos &amp; Interações Ativas da Diretoria Executiva (${execMsgs.length})</span>
+          <span class="muted">Seus executivos contratados enviam relatórios, pedidos de verba e divergências coerentes com seus perfis</span>
         </div>
+        <div class="fm-panel-body">${execMsgs.length ? renderMessageCards(execMsgs) : `<div class="muted">Nenhum despacho recente da Diretoria Executiva. Conforme a temporada avança, seus diretores contratados iniciarão conversas sobre caixa, mercado, Cotia, MorumBIS e arbitragem.</div>`}</div>
       </div>
     </div>`;
   }
@@ -1480,7 +2286,7 @@ function viewPoderes(sub) {
           <tbody>
             ${pol.social_directors.map(sd => `
               <tr><td><b>${esc(sd.post)}</b></td><td>${sd.name ? `<b>${esc(sd.name)}</b> <span class="muted">(#${sd.councilor_id})</span>` : `<span class="muted">Vago</span>`}</td>
-              <td><select onchange="sendAction('assign_social',{post:'${sd.post.replace(/'/g, "\\'")}',faction:this.value})">
+              <td><select onchange="sendAction('assign_social',{post:'${escAttr(sd.post)}',faction:this.value})">
                 <option value="">-- Vago --</option>
                 ${pol.factions.map(f => `<option value="${f.id}" ${sd.faction === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}
               </select></td></tr>
@@ -1519,7 +2325,7 @@ function viewPoderes(sub) {
         <span class="tag-pill ${c.ca_cur_indep < c.ca_req_indep ? "warn" : "good"}">Indep.: ${c.ca_cur_indep}/${c.ca_req_indep}</span>
       </div>
       <div class="fm-panel-body tight">
-        <div style="padding:8px 12px" class="muted">O CA vota parecer do orçamento anual, contratações da Diretoria Executiva, empréstimos, renegociações e contratos relevantes.</div>
+        <div style="padding:8px 12px" class="muted">O CA vota parecer do orçamento anual, contratações da Diretoria Executiva, empréstimos, renegociações, obras e contratos relevantes.</div>
         <table class="fm-table">
           <thead><tr><th>Conselheiro</th><th>Origem</th><th>Alinh.</th><th>Rigor</th></tr></thead>
           <tbody>
@@ -1537,7 +2343,7 @@ function viewPoderes(sub) {
             <div class="budget-row">
               <div class="between">
                 <div><b>${esc(ic.name)}</b> <span class="tag-pill">Rigor ${ic.rigor}</span></div>
-                <button class="fm-btn sm primary" onclick="sendAction('indicate_ca',{name:'${ic.name.replace(/'/g, "\\'")}'})">Indicar ao CA</button>
+                <button class="fm-btn sm primary" onclick="sendAction('indicate_ca',{name:'${escAttr(ic.name)}'})">Indicar ao CA</button>
               </div>
               <div class="budget-effect">${esc(ic.perfil)} • R$ ${(ic.remuneracao * 1000).toFixed(0)}k/mês</div>
             </div>
@@ -1554,10 +2360,12 @@ function viewPoderes(sub) {
 }
 
 // ==========================================================================
-// 6. ESTATUTO & REFORMAS
+// 6. ESTATUTO & REFORMAS (CORREÇÃO DEFINITIVA ANTI-SOFT-LOCK + VOTO HEMICICLO)
 // ==========================================================================
 function viewEstatuto(sub) {
   const s = DATA.state, st = s.statute, pr = s.politics.pending_reform;
+  const lastCdVote = s.politics.last_cd_vote;
+
   if (sub === "vigente") {
     return `<div class="fm-grid-3">
       <div class="fm-panel"><div class="fm-panel-hdr"><span class="fm-panel-title">Modelo &amp; Eleições</span></div><div class="fm-panel-body">
@@ -1580,10 +2388,43 @@ function viewEstatuto(sub) {
       </div></div>
     </div>`;
   }
+
+  let prHtml = "";
+  if (pr) {
+    const refObj = DATA.catalog.reforms.find(r => r.id === pr.id) || {};
+    const stageLabels = {
+      comissao: "Comissão Legislativa (Etapa Passiva)",
+      cd_wait: "Edital de Convocação do CD (Etapa Passiva)",
+      cd_session: "Sessão Plenária do CD (260) — VOTAÇÃO ABERTA",
+      age_wait: "Edital da Assembleia Geral (Etapa Passiva)",
+      age_session: "Assembleia Geral Extraordinária (AGE) — VOTAÇÃO ABERTA",
+    };
+    const isActionable = Boolean(pr.awaiting_action && (pr.stage === "cd_session" || pr.stage === "age_session"));
+    prHtml = `<div class="fm-urgent-banner" style="border-left-color:${isActionable ? "#22c55e" : "#3b82f6"}" data-dl="dl-statute-vote">
+      <div class="between" style="flex-wrap:wrap;gap:10px">
+        <div>
+          <div class="tag" style="color:${isActionable ? "#86efac" : "#93c5fd"}">Reforma em Trâmite — Art. 145 • ${esc(stageLabels[pr.stage] || pr.stage)}</div>
+          <h3 style="margin:4px 0">${esc(refObj.title || pr.title || pr.id)}</h3>
+          <p style="margin:0">${isActionable
+            ? (pr.stage === "cd_session"
+                ? "Os 260 conselheiros estão reunidos no plenário. Clique abaixo para realizar a votação nominal com visualização completa no Hemiciclo!"
+                : "A Assembleia Geral Extraordinária (AGE) está aberta para ratificação final dos associados.")
+            : `Aguardando prazo regimental: <b>${pr.days_left} dia(s) restante(s)</b>. Esta etapa é passiva e <b>não bloqueia</b> o botão Continuar — avance o calendário normalmente.`}</p>
+        </div>
+        <div class="flex-row">
+          ${isActionable ? `<button class="fm-btn primary" onclick="sendAction('execute_reform_vote',{})">${pr.stage === "cd_session" ? "Abrir Sessão e Votar no CD (260) →" : "Realizar Votação na AGE →"}</button>` : ""}
+          <button class="fm-btn sm" onclick="sendAction('withdraw_reform',{})">Retirar Proposta</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
   return `
-    ${pr ? `<div class="fm-urgent-banner" data-dl="dl-statute-vote"><div class="tag">Reforma em Trâmite — Art. 145</div>
-      <h3>${esc((DATA.catalog.reforms.find(r => r.id === pr.id) || {}).title || pr.id)}</h3>
-      <p>Etapa: <b>${pr.stage.toUpperCase()}</b> • ${pr.days_left} dias restantes.</p></div>` : ""}
+    ${prHtml}
+    ${lastCdVote ? `<div class="between" style="margin-bottom:10px;padding:8px 12px;background:var(--bg-panel);border:1px solid var(--border);border-radius:4px">
+      <div style="font-size:12px"><b>Última Votação no CD (260):</b> ${esc(lastCdVote.title)} — <span class="pos-val"><b>${lastCdVote.yes} Sim</b></span> × <span class="neg-val"><b>${lastCdVote.no} Não</b></span> <span class="muted">(${lastCdVote.abstain ?? lastCdVote.absent ?? 0} Abst.)</span></div>
+      <button class="fm-btn sm" onclick="openVoteModal(DATA.state.politics.last_cd_vote)">Visualizar Hemiciclo (260) →</button>
+    </div>` : ""}
     <div class="fm-grid-2">
       ${DATA.catalog.reforms.map(r => {
         const done = st.reformas_aprovadas.includes(r.id);
@@ -2590,13 +3431,240 @@ function viewFinancas(sub) {
 }
 
 // ==========================================================================
-// 8. ELENCO & TÉCNICO
+// 7B. INFRAESTRUTURA DO CLUBE (MORUMBIS, CT BARRA FUNDA, CFA COTIA & OBRAS)
+// ==========================================================================
+function viewInfraestrutura(sub) {
+  const s = DATA.state, c = DATA.computed;
+  const infra = s.infrastructure || { assets: {}, active_projects: [], completed_projects: [] };
+  const eff = c.infra_effects || {};
+  const projs = c.infra_projects_status || [];
+  const aMor = infra.assets.morumbis || {};
+  const aCt = infra.assets.ct_barra_funda || {};
+  const aCot = infra.assets.cfa_cotia || {};
+  const activeProjs = infra.active_projects || [];
+
+  const activeBanner = activeProjs.length ? `<div class="fm-panel" style="margin-bottom:12px">
+    <div class="fm-panel-hdr"><span class="fm-panel-title">Obras em Execução (${activeProjs.length})</span><span class="tag-pill warn">Em Andamento</span></div>
+    <div class="fm-panel-body">
+      ${activeProjs.map(ap => {
+        const pct = Math.min(100, Math.round(((ap.total_months - ap.months_left) / Math.max(1, ap.total_months)) * 100));
+        return `<div class="budget-row">
+          <div class="between">
+            <b>${esc(ap.title)}</b>
+            <span><b class="num">${ap.months_left}</b> mês(es) restantes • Parcela: <b class="num">${fmtM(ap.monthly_payment)}/mês</b></span>
+          </div>
+          <div class="fm-bar" style="height:8px;margin-top:6px"><i class="blue" style="width:${Math.max(8, pct)}%"></i></div>
+        </div>`;
+      }).join("")}
+    </div>
+  </div>` : "";
+
+  if (sub === "obras") {
+    const tierLbl = { pontual: ["blue", "Reforma Pontual"], media: ["good", "Modernização"], estrutural: ["warn", "Estrutural"], megaobra: ["bad", "MEGAOBRA (Alta Barreira)"] };
+    const quorumLbl = { simples: "CD Maioria Simples", absoluta: "CD Maioria Absoluta (131)", dois_tercos: "CD 2/3 (174)" };
+    return `${activeBanner}
+      <div class="fm-panel">
+        <div class="fm-panel-hdr">
+          <span class="fm-panel-title">Catálogo de Reformas, Expansões &amp; Megaobras</span>
+          <span class="muted">Caixa: <b>${fmtM(s.finance.cash)}</b> • ILC: <b>${c.ilc.ilc.toFixed(2).replace(".", ",")}</b> • Dívida Líq.: <b>${fmtM(c.net_debt)}</b> • Gov: <b>${s.metrics.governanca}/100</b></span>
+        </div>
+        <div class="fm-panel-body">
+          <div class="infra-proj-grid">
+            ${projs.map(p => {
+              const tb = tierLbl[p.tier] || ["", p.tier];
+              const gates = [];
+              gates.push({ ok: s.finance.cash >= p.upfront, txt: `Entrada ${fmtM(p.upfront)}` });
+              gates.push({ ok: c.ilc.ilc >= p.min_ilc, txt: `ILC ≥ ${p.min_ilc.toFixed(2).replace(".", ",")}` });
+              gates.push({ ok: s.metrics.governanca >= p.min_gov, txt: `Gov ≥ ${p.min_gov}` });
+              if (p.max_net_debt != null) {
+                const lim = p.max_net_debt + (s.statute.modelo_saf === "saf_49" ? 150 : 0);
+                gates.push({ ok: c.net_debt <= lim, txt: `Dív.Líq ≤ ${fmtM(lim)}` });
+              }
+              if (p.requires_ca) gates.push({ ok: true, txt: "Aval do CA" });
+              if (p.requires_cd_quorum) gates.push({ ok: true, txt: quorumLbl[p.requires_cd_quorum] || "CD" });
+              if (p.requires_age) gates.push({ ok: true, txt: "Ratificação AGE" });
+
+              return `<div class="infra-proj-card ${p.tier === "megaobra" ? "megaobra" : ""}">
+                <div>
+                  <div class="between" style="gap:6px;margin-bottom:4px">
+                    <span class="tag-pill ${tb[0]}">${tb[1]}</span>
+                    <b class="num">${fmtM(p.cost)} • ${p.months}m</b>
+                  </div>
+                  <div style="font-size:14px;font-weight:800;color:#fff;margin-bottom:4px">${esc(p.title)}</div>
+                  <div style="font-size:12px;color:#cfc7ce;margin-bottom:6px">${esc(p.summary)}</div>
+                  <div class="budget-effect" style="margin-bottom:6px"><b>Impacto:</b> ${esc(p.effects_desc)}</div>
+                  <div>${gates.map(g => `<span class="gate-pill ${g.ok ? "ok" : "blocked"}">${g.ok ? "✓" : "✕"} ${esc(g.txt)}</span>`).join("")}</div>
+                </div>
+                <div class="between mt10" style="padding-top:8px;border-top:1px solid var(--border-subtle)">
+                  <span class="muted" style="font-size:11px">Financiado: ${fmtM(p.financed)} (${fmtM(p.monthly_installment)}/mês)</span>
+                  ${p.completed ? `<span class="tag-pill good">CONCLUÍDA</span>`
+                    : p.in_progress ? `<span class="tag-pill warn">EM OBRA</span>`
+                    : `<button class="fm-btn sm ${p.eligible ? "primary" : ""}" ${p.eligible ? "" : "disabled"} title="${esc((p.reasons || []).join(" | "))}" onclick="sendAction('start_infra_project',{project_id:'${p.id}'})">${p.eligible ? "Submeter Projeto →" : "Bloqueado"}</button>`}
+                </div>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  const renderAssetCard = (a, cls, impactsHtml, maintCost) => `
+    <div class="infra-asset-card ${cls}">
+      <div>
+        <div class="between" style="margin-bottom:4px">
+          <b style="font-size:15px">${esc(a.name)}</b>
+          <span class="tag-pill blue">Nível ${a.level}/${a.max_level || 5}</span>
+        </div>
+        <div class="muted" style="font-size:11.5px;margin-bottom:10px">${esc(a.subtitle)}</div>
+        <div class="factor-row"><span>Conservação</span><b class="num" style="color:${a.condition < 60 ? "#ff8a90" : "var(--green)"}">${Math.round(a.condition)}%</b></div>
+        <div class="fm-bar" style="height:6px;margin-bottom:8px"><i class="${a.condition >= 75 ? "good" : a.condition >= 55 ? "warn" : ""}" style="width:${a.condition}%"></i></div>
+        <div class="factor-row"><span>Nível Tecnológico</span><b class="num">${Math.round(a.tech_level)}/100</b></div>
+        <div class="fm-bar" style="height:6px;margin-bottom:8px"><i class="blue" style="width:${a.tech_level}%"></i></div>
+        ${a.capacity ? `<div class="factor-row"><span>Capacidade Oficial</span><b class="num">${Number(a.capacity).toLocaleString("pt-BR")} lugares</b></div>` : ""}
+        <div class="factor-row"><span>Manutenção Mensal</span><b class="num">${fmtM(a.monthly_maint)}/mês</b></div>
+        <div class="basket-meta mt10">${impactsHtml}</div>
+      </div>
+      <div class="between" style="padding-top:8px;border-top:1px solid var(--border-subtle)">
+        <button class="fm-btn sm" onclick="sendAction('maintain_infra',{asset_id:'${a.id}'})">Manutenção (-${fmtM(maintCost)})</button>
+        <button class="fm-btn sm primary" onclick="setSubTab('obras')">Ver Obras →</button>
+      </div>
+    </div>
+  `;
+
+  return `${activeBanner}
+    <div class="infra-asset-grid">
+      ${renderAssetCard(
+        aMor, "",
+        `<div><span class="muted">Ticket / Matchday</span><br><b class="num">${Math.round((eff.ticket_price_mult || 1) * 100)}%</b></div>
+         <div><span class="muted">Shows / Naming</span><br><b class="num">${Math.round((eff.show_value_mult || 1) * 100)}%</b></div>
+         <div><span class="muted">Gramado Atual</span><br><b class="num">${s.football.pitch_condition || 88}%</b></div>
+         <div><span class="muted">Resist. Gramado</span><br><b class="num">${eff.pitch_resilience || 1.0}×</b></div>`,
+        4.5
+      )}
+      ${renderAssetCard(
+        aCt, "ct",
+        `<div><span class="muted">Mod. Lesões CT</span><br><b class="num ${(eff.ct_injury_pct_change || 0) <= 0 ? "pos-val" : "neg-val"}">${(eff.ct_injury_pct_change || 0) > 0 ? "+" : ""}${eff.ct_injury_pct_change || 0}%</b></div>
+         <div><span class="muted">Recup. Física</span><br><b class="num">${(eff.ct_recovery_bonus || 0) >= 0 ? "+" : ""}${eff.ct_recovery_bonus || 0} pts</b></div>
+         <div><span class="muted">Ganho Tático CT</span><br><b class="num">${(eff.ct_tactical_bonus || 0) >= 0 ? "+" : ""}${eff.ct_tactical_bonus || 0}</b></div>
+         <div><span class="muted">Integração DM</span><br><b class="pos-val">REFFIS Plus</b></div>`,
+        2.5
+      )}
+      ${renderAssetCard(
+        aCot, "cotia",
+        `<div><span class="muted">Bônus K_cotia</span><br><b class="num">${(eff.cotia_k_bonus || 0) >= 0 ? "+" : ""}${eff.cotia_k_bonus || 0}</b></div>
+         <div><span class="muted">Vel. Prontidão</span><br><b class="num">${(eff.cotia_readiness_bonus || 0) >= 0 ? "+" : ""}${eff.cotia_readiness_bonus || 0}/mês</b></div>
+         <div><span class="muted">Custo Contábil</span><br><b class="pos-val">R$ 0 (DRE)</b></div>
+         <div><span class="muted">Lei Incentivo</span><br><b class="${s.finance.cnd_valid ? "pos-val" : "neg-val"}">${s.finance.cnd_valid ? "Ativa" : "Bloq."}</b></div>`,
+        2.5
+      )}
+    </div>
+
+    <div class="fm-panel">
+      <div class="fm-panel-hdr">
+        <span class="fm-panel-title">Obras Concluídas no Mandato (${(infra.completed_projects || []).length})</span>
+        <span class="muted">Custo total mensal de manutenção patrimonial: <b>${fmtM(eff.total_monthly_maint || 8.7)}/mês</b></span>
+      </div>
+      <div class="fm-panel-body">
+        ${(infra.completed_projects || []).length ? (infra.completed_projects || []).map(pid => {
+          const pr = projs.find(x => x.id === pid);
+          return `<span class="tag-pill good" style="margin-right:6px">✓ ${esc(pr ? pr.title : pid)}</span>`;
+        }).join("") : `<div class="muted">Nenhuma reforma estrutural concluída ainda. Acesse a aba <b>Projetos &amp; Megaobras</b> para avaliar modernizações no MorumBIS, CT da Barra Funda e CFA de Cotia.</div>`}
+      </div>
+    </div>
+  `;
+}
+
+// ==========================================================================
+// 8. ELENCO PROFISSIONAL (GESTÃO ATIVA) & DEPARTAMENTO MÉDICO TRANSPARENTE
 // ==========================================================================
 function viewElenco(sub) {
   const s = DATA.state, c = DATA.computed, fb = s.football, pb = c.payroll_breakdown;
-  const list = sub === "dm"
-    ? fb.squad.slice().sort((a, b) => (b.injured - a.injured) || (a.fitness - b.fitness))
-    : fb.squad.slice().sort((a, b) => b.ovr - a.ovr);
+
+  if (sub === "dm") {
+    const mods = c.medical_modifiers || {};
+    const med = fb.medical || { chief: {}, monthly_reports: [] };
+    const injured = fb.squad.filter(p => p.injured > 0);
+    const fatigued = fb.squad.filter(p => p.injured === 0 && p.fitness < 78).sort((a, b) => a.fitness - b.fitness);
+
+    return `
+      <div class="fm-grid-4" style="margin-bottom:12px">
+        <div class="fm-panel"><div class="fm-panel-body">
+          <div class="muted">Modificador Lesões Musculares</div>
+          <div class="kpi-big num" style="color:${mods.muscle_injury_change_pct <= 0 ? "var(--green)" : "#ff8a90"}">${mods.muscle_injury_change_pct > 0 ? "+" : ""}${Number(mods.muscle_injury_change_pct || 0).toFixed(1)}%</div>
+          <div class="muted">CT Nv.${mods.ct_level} × Orç. × ${esc(mods.chief_name)}</div>
+        </div></div>
+        <div class="fm-panel"><div class="fm-panel-body">
+          <div class="muted">Modificador Tempo de Recuperação</div>
+          <div class="kpi-big num" style="color:${mods.recovery_time_change_pct <= 0 ? "var(--green)" : "#ff8a90"}">${mods.recovery_time_change_pct > 0 ? "+" : ""}${Number(mods.recovery_time_change_pct || 0).toFixed(1)}%</div>
+          <div class="muted">Recup. diária bônus: +${mods.total_recovery_bonus || 0} pts</div>
+        </div></div>
+        <div class="fm-panel"><div class="fm-panel-body">
+          <div class="muted">Estrutura REFFIS Plus (CT)</div>
+          <div class="kpi-big num">Nv. ${mods.ct_level}/5</div>
+          <div class="muted">Tech ${mods.ct_tech}/100 • Cons. ${mods.ct_condition}% <span class="fm-comp-link" onclick="goScreen('infraestrutura','ativos')">Melhorar CT →</span></div>
+        </div></div>
+        <div class="fm-panel"><div class="fm-panel-body">
+          <div class="muted">No Departamento Médico Hoje</div>
+          <div class="kpi-big num" style="color:${injured.length ? "#ff8a90" : "var(--green)"}">${injured.length}</div>
+          <div class="muted">${fatigued.length} atleta(s) com fadiga &lt; 78%</div>
+        </div></div>
+      </div>
+
+      <div class="fm-grid-2" style="margin-bottom:12px">
+        <div class="fm-panel">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Chefia do Departamento Médico (REFFIS Plus)</span><span class="tag-pill blue">Atual: ${esc(mods.chief_name)}</span></div>
+          <div class="fm-panel-body">
+            ${(DATA.catalog.medical_chiefs || []).map(ch => {
+              const cur = ch.name === mods.chief_name;
+              return `<div class="budget-row">
+                <div class="between">
+                  <div><b>${esc(ch.name)}</b> <span class="tag-pill ${cur ? "good" : "blue"}">Nível ${ch.skill}</span> <span class="muted">R$ ${(ch.salary * 1000).toFixed(0)}k/mês</span></div>
+                  ${cur ? `<span class="tag-pill good">EM EXERCÍCIO</span>` : `<button class="fm-btn sm primary" onclick="sendAction('hire_medical_chief',{name:'${escAttr(ch.name)}'})">Contratar</button>`}
+                </div>
+                <div class="budget-effect">${esc(ch.specialty)}</div>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>
+
+        <div class="fm-panel">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Atletas em Tratamento &amp; Monitoramento Físico</span></div>
+          <div class="fm-panel-body tight scroll-box">
+            <table class="fm-table">
+              <thead><tr><th>Atleta</th><th>Pos</th><th>Físico</th><th>Status DM</th></tr></thead>
+              <tbody>
+                ${fb.squad.slice().sort((a, b) => (b.injured - a.injured) || (a.fitness - b.fitness)).slice(0, 14).map(p => `
+                  <tr>
+                    <td><b>${esc(p.name)}</b></td>
+                    <td><span class="tag-pill">${p.pos}</span></td>
+                    <td class="num" style="color:${p.fitness < 65 ? "#ff8a90" : "var(--green)"}"><b>${p.fitness}%</b></td>
+                    <td>${p.injured ? `<span class="tag-pill bad">Lesionado (${p.injured}J)</span>` : p.fitness < 75 ? `<span class="tag-pill warn">Fadiga Alta</span>` : `<span class="tag-pill good">Liberado</span>`}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Histórico de Relatórios Mensais do DM (${(med.monthly_reports || []).length})</span><span class="muted">Enviados automaticamente à Caixa de Entrada no fechamento de cada mês</span></div>
+        <div class="fm-panel-body">
+          ${(med.monthly_reports || []).length ? (med.monthly_reports || []).slice(0, 4).map(r => renderDmInboxCard({
+            sender_name: r.modifiers?.chief_name || mods.chief_name,
+            sender_role: "REFFIS Plus",
+            date: r.date,
+            subject: `Relatório Mensal do DM — ${r.month}`,
+            sender_type: "dm",
+            dm_report: r,
+          })).join("") : `<div class="muted">O primeiro relatório mensal visual do DM será publicado na Caixa de Entrada no fechamento do mês.</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  const list = fb.squad.slice().sort((a, b) => (a.separated ? 1 : 0) - (b.separated ? 1 : 0) || b.ovr - a.ovr);
+  const loaned = fb.loaned_out || [];
   return `<div class="fm-panel">
     <div class="fm-panel-hdr">
       <span class="fm-panel-title">Elenco Profissional (${fb.squad.length} atletas • Intangível: ${fmtM(c.balance_sheet.intangivel_elenco)})</span>
@@ -2604,34 +3672,46 @@ function viewElenco(sub) {
     </div>
     <div class="fm-panel-body tight scroll-box">
       <table class="fm-table">
-        <thead><tr><th>Atleta</th><th>Pos</th><th>Idade</th><th>OVR / POT</th><th>Físico</th><th>Moral</th><th>Status</th><th>Intangível (Balanço)</th><th>Salário</th><th>Contrato</th><th>G/A</th><th>Ação</th></tr></thead>
+        <thead><tr><th>Atleta</th><th>Pos</th><th>Idade</th><th>OVR / POT</th><th>Físico</th><th>Moral</th><th>Situação</th><th>Intangível</th><th>Salário</th><th>Contrato</th><th>G/A</th><th>Gestão</th></tr></thead>
         <tbody>
           ${list.map(p => {
             const bv = Number(p.book_value || 0);
             const intCell = p.cotia
               ? `<span class="tag-pill good">Cotia (R$ 0)</span>`
               : bv > 0 ? `<span class="num">${fmtM(bv)}</span>` : `<span class="muted">Amortizado</span>`;
-            return `<tr>
-              <td><b>${esc(p.name)}</b> ${p.cotia ? `<span class="tag-pill blue">Cotia</span>` : ""}</td>
+            const flags = [];
+            if (p.injured) flags.push(`<span class="tag-pill bad">LES ${p.injured}J</span>`);
+            if (p.separated) flags.push(`<span class="tag-pill bad">Afastado</span>`);
+            if (p.transfer_listed) flags.push(`<span class="tag-pill warn">Venda</span>`);
+            if (p.loan_listed) flags.push(`<span class="tag-pill blue">Empr.</span>`);
+            if (!flags.length) flags.push(`<span class="tag-pill good">Apto</span>`);
+            return `<tr style="${p.separated ? "opacity:0.68" : ""}">
+              <td><b class="fm-link" onclick="openPlayerModal(${p.id})">${esc(p.name)}</b> ${p.cotia ? `<span class="tag-pill blue">Cotia</span>` : ""}</td>
               <td><span class="tag-pill">${p.pos}</span></td>
               <td class="num">${p.age}</td>
               <td class="num"><b>${p.ovr}</b> / <span class="muted">${p.pot}</span></td>
               <td class="num" style="color:${p.fitness < 65 ? "#ff7b82" : "var(--green)"}">${p.fitness}%</td>
               <td class="num">${p.morale}%</td>
-              <td>${p.injured ? `<span class="tag-pill bad">LES ${p.injured}J</span>` : `<span class="tag-pill good">Apto</span>`}</td>
+              <td>${flags.join(" ")}</td>
               <td>${intCell}</td>
               <td class="num">R$ ${p.salary}k</td>
               <td class="num">${p.contract_end}</td>
               <td class="num">${p.goals}/${p.assists}</td>
-              <td>${p.salary >= 250 ? `<button class="fm-btn sm" onclick="sendAction('renegotiate_salary',{player_id:${p.id}})">Readequar</button>` : "—"}</td>
+              <td><button class="fm-btn sm primary" onclick="openPlayerModal(${p.id})">Gerir</button></td>
             </tr>`;
           }).join("")}
         </tbody>
       </table>
     </div>
+    ${loaned.length ? `<div style="padding:9px 12px;border-top:1px solid var(--border);font-size:12px" class="muted">
+      <b>Emprestados nesta temporada (${loaned.length}):</b> ${loaned.map(x => `${esc(x.name)} → ${esc(x.loaned_to)}`).join(" • ")}
+    </div>` : ""}
   </div>`;
 }
 
+// ==========================================================================
+// 8B. TÉCNICO, TÁTICA, ARBITRAGEM (CBF) & MERCADO DINÂMICO DE TREINADORES
+// ==========================================================================
 function viewTecnico(sub) {
   const s = DATA.state, c = DATA.computed, fb = s.football;
   const coach = fb.coach, mm = c.match_model, plan = mm.plan, probs = mm.probs;
@@ -2639,55 +3719,133 @@ function viewTecnico(sub) {
   if (sub === "ultimo") {
     const lm = fb.last_match;
     if (!lm) return `<div class="fm-panel"><div class="fm-panel-body muted">Nenhuma partida disputada ainda.</div></div>`;
-    const ht = lm.home_team || (lm.home ? "São Paulo" : lm.opp);
-    const at = lm.away_team || (lm.home ? lm.opp : "São Paulo");
-    const hg = lm.home_goals != null ? lm.home_goals : (lm.home ? lm.sp_goals : lm.opp_goals);
-    const ag = lm.away_goals != null ? lm.away_goals : (lm.home ? lm.opp_goals : lm.sp_goals);
-    const pha = lm.penalties_ha || lm.penalties;
-    return `<div class="fm-grid-2">
-      <div class="fm-panel"><div class="fm-panel-hdr"><span class="fm-panel-title">${esc(lm.comp_name)} • ${fmtDateBR(lm.date)}</span></div>
-        <div class="fm-panel-body">
-          <div style="font-size:22px;font-weight:800;margin-bottom:6px">${lm.home ? `<span class="spfc-inline">${esc(ht)}</span>` : esc(ht)} ${hg} × ${ag} ${!lm.home ? `<span class="spfc-inline">${esc(at)}</span>` : esc(at)} ${pha ? `(${pha[0]}-${pha[1]} pên.)` : ""}</div>
-          <div class="muted">Esquema: <b>${lm.formation} • ${esc(lm.style)} • ${esc(lm.mentality)}</b></div>
-          <div class="muted mt10">${esc(lm.coach_note || "")}</div>
-          <div class="mt12">${lm.events.map(e => `<div class="factor-row"><span><b>${e.min}'</b> ${esc(e.text)}</span></div>`).join("")}</div>
-        </div>
-      </div>
-      <div class="fm-panel"><div class="fm-panel-hdr"><span class="fm-panel-title">Fatores Probabilísticos do Jogo (Dixon-Coles v6)</span></div>
-        <div class="fm-panel-body">
-          ${(lm.factors || []).map(f => `<div class="factor-row"><div><b>${esc(f.label)}</b><div class="muted">${esc(f.detail)}</div></div><span class="num ${f.value > 0 ? "f-pos" : f.value < 0 ? "f-neg" : "f-neu"}">${f.value >= 0 ? "+" : ""}${f.value.toFixed(2)}</span></div>`).join("")}
-        </div>
-      </div>
+    return `<div class="fm-panel">
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Relatório Completo da Última Partida</span>${lm.match_id ? `<button class="fm-btn sm" onclick="openMatchReportModal(${lm.match_id})">Abrir em Modal</button>` : ""}</div>
+      <div class="fm-panel-body">${renderMatchReportHtml(lm, false)}</div>
     </div>`;
+  }
+
+  if (sub === "arbitragem") {
+    const refSt = fb.refereeing || { referees: [], history: [], complaints_total: 0, complaints_upheld: 0, unjustified_complaints: 0, cbf_warning_level: 0 };
+    const nextRef = c.next_referee;
+    const warnLbl = refSt.cbf_warning_level >= 2 ? ["bad", "Advertência Formal CBF/STJD"] : refSt.cbf_warning_level === 1 ? ["warn", "Alerta da Comissão CBF"] : ["good", "Relação Institucional Normal"];
+    return `
+      <div class="fm-grid-4" style="margin-bottom:12px">
+        <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Próximo Árbitro Escalado</div><div style="font-size:16px;font-weight:800;margin-top:4px">${nextRef ? esc(nextRef.name) : "A definir"}</div><div class="muted">${nextRef ? `${nextRef.cadre}/${nextRef.uf} • Perfil ${nextRef.profile} (Média ${nextRef.avg_rating})` : "Sem jogo agendado"}</div></div></div>
+        <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Ofícios Protocolados na CBF</div><div class="kpi-big num">${refSt.complaints_total || 0}</div><div class="muted">Acolhidos (Geladeira): <b>${refSt.complaints_upheld || 0}</b></div></div></div>
+        <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Reclamações Infundadas</div><div class="kpi-big num" style="color:${(refSt.unjustified_complaints || 0) >= 2 ? "#ff8a90" : "var(--green)"}">${refSt.unjustified_complaints || 0}</div><div class="muted">Reincidência gera advertência CBF</div></div></div>
+        <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Relação c/ Comissão CBF</div><div style="margin-top:8px"><span class="tag-pill ${warnLbl[0]}">${warnLbl[1]}</span></div><div class="muted mt10">Diretor Jurídico amplia taxa de acolhimento.</div></div></div>
+      </div>
+
+      <div class="fm-panel" style="margin-bottom:12px">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Avaliações Pós-Jogo &amp; Ações Políticas na CBF (${(refSt.history || []).length})</span></div>
+        <div class="fm-panel-body tight">
+          ${(refSt.history || []).length ? `<table class="fm-table">
+            <thead><tr><th>Data</th><th>Jogo</th><th>Árbitro</th><th>Nota</th><th>Ocorrência / Erro Capital</th><th>Ação junto à CBF</th></tr></thead>
+            <tbody>
+              ${refSt.history.map(h => `
+                <tr>
+                  <td class="num">${fmtDateBR(h.date)}</td>
+                  <td>${esc(h.comp_name)} vs ${clubLink(h.opp)}</td>
+                  <td><b>${esc(h.name)}</b> <span class="muted">(${h.uf})</span></td>
+                  <td class="num"><span class="tag-pill ${h.rating <= 5.0 ? "bad" : h.rating < 6.5 ? "warn" : "good"}">${Number(h.rating).toFixed(1)}</span></td>
+                  <td style="max-width:300px">${h.capital_error ? `<span style="color:${h.error_against_spfc ? "#fca5a5" : "#fcd34d"}">${esc(h.capital_error)}</span>` : `<span class="muted">Atuação regular sem erro capital</span>`}${h.cbf_outcome ? `<div class="muted" style="font-size:11px;margin-top:2px"><b>CBF:</b> ${esc(h.cbf_outcome)}</div>` : ""}</td>
+                  <td>${h.complained ? `<span class="tag-pill blue">Protocolado</span>` : `
+                    <div class="flex-row">
+                      <button class="fm-btn sm ${h.error_against_spfc ? "primary" : ""}" onclick="sendAction('complain_referee',{match_ref_id:'${escAttr(h.id)}',request_veto:false})">Reclamar</button>
+                      <button class="fm-btn sm" onclick="sendAction('complain_referee',{match_ref_id:'${escAttr(h.id)}',request_veto:true})">Pedir Veto</button>
+                    </div>
+                  `}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>` : `<div style="padding:14px" class="muted">As notas e lances capitais de arbitragem aparecerão aqui após cada partida disputada.</div>`}
+        </div>
+      </div>
+
+      <div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Quadro de Árbitros CBF / FIFA (14) — Geladeira &amp; Histórico no SPFC</span></div>
+        <div class="fm-panel-body tight">
+          <table class="fm-table">
+            <thead><tr><th>Árbitro</th><th>Quadro</th><th>Perfil</th><th>Jogos SPFC</th><th>Média Nota</th><th>Erros Contra</th><th>Situação CBF</th></tr></thead>
+            <tbody>
+              ${(refSt.referees || []).map(r => `
+                <tr>
+                  <td><b>${esc(r.name)}</b></td>
+                  <td>${r.cadre}/${r.uf}</td>
+                  <td><span class="tag-pill">${esc(r.profile)}</span></td>
+                  <td class="num">${r.games_spfc}</td>
+                  <td class="num"><b>${Number(r.avg_rating).toFixed(1)}</b></td>
+                  <td class="num ${r.errors_against_spfc > 0 ? "neg-val" : ""}">${r.errors_against_spfc}</td>
+                  <td>
+                    ${r.status === "geladeira" ? `<span class="tag-pill ref-geladeira">❄ GELADEIRA (${r.geladeira_rounds} rod.)</span>` : `<span class="tag-pill good">Ativo</span>`}
+                    ${r.spfc_veto_games > 0 ? `<span class="tag-pill ref-veto" style="margin-left:4px">Veto SPFC (${r.spfc_veto_games}J)</span>` : ""}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
   }
 
   if (sub === "mercado_tec") {
     const multa = (coach.salary * 3).toFixed(1);
-    return `<div class="fm-panel">
-      <div class="fm-panel-hdr"><span class="fm-panel-title">Mercado de Treinadores</span><span class="tag-pill warn">Multa atual: R$ ${multa} mi</span></div>
-      <div class="fm-panel-body fm-grid-2">
-        ${DATA.catalog.coach_market.map(cm => {
-          const pTag = cm.adaptability >= 65 ? "Adaptável" : cm.adaptability >= 42 ? "Moderado" : "Teimoso (Fixo)";
-          const pTone = cm.adaptability >= 65 ? "good" : cm.adaptability >= 42 ? "blue" : "warn";
-          return `<div class="budget-row">
-            <div class="between"><div><b>${esc(cm.name)}</b> <span class="muted">(${esc(cm.nationality)}, ${cm.age}a)</span></div><span class="tag-pill ${pTone}">${pTag} (${cm.adaptability})</span></div>
-            <div class="flex-row mt10"><span class="tag-pill">${cm.preferred_formation}</span><span class="tag-pill">${esc(DATA.catalog.styles[cm.preferred_style]?.label)}</span><span class="tag-pill">Tát ${cm.tatica}</span><span class="tag-pill">Base ${cm.youth_trust}</span><span class="tag-pill">R$ ${(cm.salary * 1000).toFixed(0)}k</span></div>
-            <div class="budget-effect">${esc(cm.bio)}</div>
-            <div class="mt10"><button class="fm-btn primary sm" onclick="sendAction('hire_coach',{name:'${cm.name.replace(/'/g, "\\'")}'})">Contratar Treinador</button></div>
-          </div>`;
-        }).join("")}
-      </div>
-    </div>`;
+    const market = fb.coach_market || DATA.catalog.coach_market || [];
+    const neg = fb.coach_negotiation;
+    return `
+      ${neg ? `<div class="fm-urgent-banner" style="padding:10px 14px;border-left-color:#22c55e">
+        <div class="between">
+          <div><div class="tag" style="color:#86efac">Negociação Contratual em Aberto</div><b>${esc(neg.coach_name)}</b> — Salário pedido: R$ ${(neg.salary_asked * 1000).toFixed(0)}k/mês</div>
+          <button class="fm-btn primary sm" onclick="openCoachNegModal()">Retomar Negociação →</button>
+        </div>
+      </div>` : ""}
+      <div class="fm-panel">
+        <div class="fm-panel-hdr">
+          <span class="fm-panel-title">Mercado Dinâmico de Treinadores (${market.length} nomes — Empregados &amp; Livres)</span>
+          <span class="tag-pill warn">Multa do técnico atual: R$ ${multa} mi</span>
+        </div>
+        <div class="fm-panel-body">
+          <p class="muted" style="margin-bottom:10px">O pool varia todo mês conforme demissões e contratações nos demais clubes. Treinadores empregados exigem multa rescisória ao clube atual e podem recusar imediatamente se estiverem em rivais diretos ou projetos muito estáveis.</p>
+          <div class="fm-grid-2">
+            ${market.map(cm => {
+              const pTag = cm.adaptability >= 65 ? "Adaptável" : cm.adaptability >= 42 ? "Moderado" : "Teimoso (Fixo)";
+              const pTone = cm.adaptability >= 65 ? "good" : cm.adaptability >= 42 ? "blue" : "warn";
+              const emp = Boolean(cm.current_club);
+              return `<div class="budget-row">
+                <div class="between">
+                  <div><b>${esc(cm.name)}</b> <span class="muted">(${esc(cm.nationality)}, ${cm.age}a)</span></div>
+                  <div class="flex-row">
+                    ${emp ? `<span class="tag-pill warn">${clubLink(cm.current_club)} • Estab. ${cm.project_stability || 65}</span>` : `<span class="tag-pill good">Livre sem multa</span>`}
+                    <span class="tag-pill ${pTone}">${pTag} (${cm.adaptability})</span>
+                  </div>
+                </div>
+                <div class="flex-row mt10" style="flex-wrap:wrap">
+                  <span class="tag-pill">${cm.preferred_formation}</span>
+                  <span class="tag-pill">${esc(DATA.catalog.styles[cm.preferred_style]?.label || cm.preferred_style)}</span>
+                  <span class="tag-pill">Tát ${cm.tatica}</span>
+                  <span class="tag-pill">Base ${cm.youth_trust}</span>
+                  <span class="tag-pill">Ref. R$ ${(cm.salary * 1000).toFixed(0)}k</span>
+                  ${emp ? `<span class="tag-pill bad">Multa Clube: ${fmtM(cm.release_clause || 0)}</span>` : ""}
+                </div>
+                <div class="budget-effect">${esc(cm.bio)}</div>
+                <div class="mt10"><button class="fm-btn primary sm" onclick="sendAction('start_coach_negotiation',{name:'${escAttr(cm.name)}'})">Abrir Negociação Contratual →</button></div>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>
+      </div>`;
   }
 
   const spM = mm.spfc_metrics;
   const opM = mm.opp_metrics;
   const nxt = c.next_fixture;
+  const nextRef = c.next_referee;
   const isSpHome = nxt ? Boolean(nxt.home) : true;
   const fmtSgn = (v, dec = 2) => `${v >= 0 ? "+" : ""}${Number(v).toFixed(dec).replace(".", ",")}`;
   const fmtDec = (v, dec = 1) => Number(v).toFixed(dec).replace(".", ",");
 
-  // Mandante sempre à esquerda, Visitante sempre à direita
   const leftM = (spM && opM) ? (isSpHome ? spM : opM) : null;
   const rightM = (spM && opM) ? (isSpHome ? opM : spM) : null;
   const leftName = (spM && opM) ? (isSpHome ? "São Paulo" : opM.name) : "";
@@ -2698,7 +3856,7 @@ function viewTecnico(sub) {
   const symPanelHtml = (leftM && rightM) ? `
       <div class="fm-panel">
         <div class="fm-panel-hdr">
-          <span class="fm-panel-title">Comparativo Simétrico v6 — ${isSpHome ? `<span class="spfc-inline">São Paulo</span> × ${esc(opM.name)}` : `${esc(opM.name)} × <span class="spfc-inline">São Paulo</span>`}</span>
+          <span class="fm-panel-title">Comparativo Simétrico — ${isSpHome ? `<span class="spfc-inline">${clubLink("São Paulo")}</span> × ${clubLink(opM.name)}` : `${clubLink(opM.name)} × <span class="spfc-inline">${clubLink("São Paulo")}</span>`}</span>
           <div class="flex-row">
             ${opM.salary_delay_months > 0 ? `<span class="tag-pill warn">Rival com ${opM.salary_delay_months}m atraso salarial</span>` : `<span class="tag-pill">Rival: Saúde Fin. ${opM.financial_health}/100</span>`}
             <span class="tag-pill ${mm.delta_s >= 0 ? "good" : "bad"}">ΔS SPFC ${fmtSgn(mm.delta_s)}</span>
@@ -2800,15 +3958,27 @@ function viewTecnico(sub) {
 
     <div style="display:flex;flex-direction:column;gap:12px">
       <div class="fm-panel">
-        <div class="fm-panel-hdr"><span class="fm-panel-title">Perfil do Treinador</span><button class="fm-btn sm" onclick="setSubTab('mercado_tec')">Trocar</button></div>
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Perfil do Treinador</span><button class="fm-btn sm" onclick="setSubTab('mercado_tec')">Mercado</button></div>
         <div class="fm-panel-body">
           <div class="between"><b>${esc(coach.name)}</b><span class="tag-pill ${coach.adaptability >= 65 ? "good" : coach.adaptability >= 42 ? "blue" : "warn"}">${plan.profile_tag} (${coach.adaptability})</span></div>
           <p class="muted mt10">${esc(coach.bio || "")}</p>
           <div class="factor-row mt10"><span>Formação / Estilo</span><b>${coach.preferred_formation} • ${esc(DATA.catalog.styles[coach.preferred_style]?.label)}</b></div>
           <div class="factor-row"><span>Tática / Motivação / Base</span><b class="num">${coach.tatica} / ${coach.motivacao} / ${coach.youth_trust || 70}</b></div>
           <div class="factor-row"><span>Relação com a Presidência</span><b class="num">${coach.confidence ?? 72}/100</b></div>
+          ${(coach.promises_labels || []).length ? `<div class="muted mt10" style="font-size:11px"><b>Promessas no contrato:</b> ${coach.promises_labels.map(esc).join(" • ")}</div>` : ""}
         </div>
       </div>
+
+      ${nextRef ? `<div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Árbitro Escalado (Próximo Jogo)</span><button class="fm-btn sm" onclick="setSubTab('arbitragem')">CBF</button></div>
+        <div class="fm-panel-body">
+          <div class="between"><b>${esc(nextRef.name)}</b><span class="tag-pill blue">${nextRef.cadre}/${nextRef.uf} • ${esc(nextRef.profile)}</span></div>
+          <div class="factor-row mt10"><span>Jogos do SPFC apitados</span><b class="num">${nextRef.games_spfc}</b></div>
+          <div class="factor-row"><span>Média de Nota</span><b class="num">${Number(nextRef.avg_rating).toFixed(1)}/10</b></div>
+          <div class="factor-row"><span>Erros contra o SPFC</span><b class="num ${nextRef.errors_against_spfc > 0 ? "neg-val" : ""}">${nextRef.errors_against_spfc}</b></div>
+        </div>
+      </div>` : ""}
+
       <div class="fm-panel">
         <div class="fm-panel-hdr"><span class="fm-panel-title">Dixon-Coles 9×9 (α=0,030) — Próximo Jogo</span>${probs ? `<span class="tag-pill good">SPFC ${probs.win}%</span>` : ""}</div>
         <div class="fm-panel-body">
@@ -2823,7 +3993,8 @@ function viewTecnico(sub) {
 }
 
 // ==========================================================================
-// 9. COMPETIÇÕES COMPLETAS + ARQUIVO HISTÓRICO ANO A ANO
+// 9. COMPETIÇÕES COMPLETAS: PAULISTÃO 8R/POTES, PIRÂMIDE A–D & 2 CONTINENTAIS
+//    (PRESERVANDO EXATAMENTE O LAYOUT VISUAL APROVADO DE renderBracket!)
 // ==========================================================================
 function setCompYear(val) { COMP_YEAR = val; renderAll(); }
 
@@ -2836,8 +4007,8 @@ function renderBracket(bracket, stageOrder) {
         ${ms.length ? ms.map(m => {
           const isSp = m.home === "São Paulo" || m.away === "São Paulo";
           return `<div class="bk-match ${isSp ? "spfc" : ""}">
-            <div class="bk-line"><span class="${m.winner === m.home ? "bk-win" : ""}">${esc(m.home)}</span><b class="num">${m.score ? esc(m.score) : "vs"}</b></div>
-            <div class="bk-line"><span class="${m.winner === m.away ? "bk-win" : ""}">${esc(m.away)}</span></div>
+            <div class="bk-line"><span class="${m.winner === m.home ? "bk-win" : ""}">${clubLink(m.home)}</span><b class="num">${m.score ? esc(m.score) : "vs"}</b></div>
+            <div class="bk-line"><span class="${m.winner === m.away ? "bk-win" : ""}">${clubLink(m.away)}</span></div>
           </div>`;
         }).join("") : `<div class="muted">A definir</div>`}
       </div>`;
@@ -2845,11 +4016,38 @@ function renderBracket(bracket, stageOrder) {
   </div>`;
 }
 
+function renderContinentalView(viewObj, yearLabel, yearBar) {
+  if (!viewObj) return `${yearBar}<div class="fm-panel"><div class="fm-panel-body muted">Competição indisponível para esta temporada.</div></div>`;
+  const gEntries = Object.entries(viewObj.group_tables || {});
+  const isSingle = gEntries.length <= 1;
+  return `${yearBar}
+    <div class="fm-panel" style="margin-bottom:12px">
+      <div class="fm-panel-hdr">
+        <span class="fm-panel-title">${esc(viewObj.name)} ${yearLabel} ${viewObj.spfc_participating ? "• São Paulo em Disputa" : "• Consulta Paralela (SPFC na outra competição)"}</span>
+        ${viewObj.champion ? `<span class="tag-pill good">Campeão: ${esc(viewObj.champion)}</span>` : `<span class="tag-pill ${viewObj.spfc_participating ? "blue" : ""}">${viewObj.spfc_participating ? "Top 2 às Oitavas" : "Simulação Ativa"}</span>`}
+      </div>
+      <div class="fm-panel-body ${isSingle ? "tight" : "fm-grid-2"}">
+        ${gEntries.map(([gname, gtbl]) => `
+          <div class="${isSingle ? "" : "fm-panel"}" style="${isSingle ? "" : "margin:0"}">
+            ${!isSingle ? `<div class="fm-panel-hdr"><span class="fm-panel-title">${esc(gname)}</span></div>` : ""}
+            <table class="fm-table">
+              <thead><tr><th>#</th><th>Clube</th><th>J</th><th>V</th><th>E</th><th>D</th><th>SG</th><th>Pts</th></tr></thead>
+              <tbody>${gtbl.map((r, i) => `<tr class="${r.team === "São Paulo" ? "row-spfc" : i < 2 ? "zone-lib" : ""}"><td>${i + 1}º</td><td>${clubLink(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.e}</td><td>${r.d}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`).join("")}</tbody>
+            </table>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+    <div class="fm-panel">
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Chaveamento Mata-Mata — ${esc(viewObj.name)}</span></div>
+      <div class="fm-panel-body">${renderBracket(viewObj.bracket, viewObj.ko_stages || ["Oitavas de Final", "Quartas de Final", "Semifinal", "Final"])}</div>
+    </div>`;
+}
+
 function viewCompeticoes(sub) {
   const s = DATA.state, c = DATA.computed, fb = s.football;
   const archive = fb.season_archive || [];
 
-  // Seletor de temporada (Atual ou Arquivada)
   const yearBar = `<div class="between" style="margin-bottom:10px">
     <div class="flex-row">
       <label class="muted">Temporada:</label>
@@ -2866,152 +4064,321 @@ function viewCompeticoes(sub) {
       <div class="fm-panel-hdr"><span class="fm-panel-title">Arquivo Histórico — Temporadas Concluídas (${archive.length})</span></div>
       <div class="fm-panel-body tight">
         ${archive.length ? `<table class="fm-table">
-          <thead><tr><th>Ano</th><th>Paulistão</th><th>Brasileirão</th><th>Copa do Brasil</th><th>Continental</th><th>Res. Financeiro</th><th></th></tr></thead>
+          <thead><tr><th>Ano</th><th>Paulistão</th><th>Brasileirão A</th><th>Série B / C / D</th><th>Copa do Brasil</th><th>Continentais</th><th>Res. DRE</th><th></th></tr></thead>
           <tbody>
             ${archive.map(a => `
               <tr>
                 <td><b>${a.year}</b></td>
                 <td>${esc(a.paulistao.spfc_result)}<div class="muted">Camp.: ${esc(a.paulistao.champion)}</div></td>
                 <td>${esc(a.brasileirao.spfc_result)}<div class="muted">Camp.: ${esc(a.brasileirao.champion)}</div></td>
+                <td class="muted">B: ${esc(a.serie_b?.champion || "—")}<br>C: ${esc(a.serie_c?.champion || "—")} • D: ${esc(a.serie_d?.champion || "—")}</td>
                 <td>${esc(a.copa_brasil.spfc_result)}<div class="muted">Camp.: ${esc(a.copa_brasil.champion)}</div></td>
-                <td>${esc(a.continental.name)}: ${esc(a.continental.spfc_result)}<div class="muted">Camp.: ${esc(a.continental.champion)}</div></td>
+                <td>${esc(a.continental.name)}: ${esc(a.continental.spfc_result)}<div class="muted">Camp.: ${esc(a.continental.champion)}${a.continental_secondary ? ` | ${esc(a.continental_secondary.name)}: ${esc(a.continental_secondary.champion)}` : ""}</div></td>
                 <td class="num" style="color:${a.finance_net >= 0 ? "var(--green)" : "#ff7b82"}">${a.finance_net >= 0 ? "+" : ""}${fmtM(a.finance_net)}</td>
                 <td><button class="fm-btn sm" onclick="setCompYear('${a.year}');setSubTab('brasileirao')">Ver Tabelas</button></td>
               </tr>
             `).join("")}
           </tbody>
-        </table>` : `<div style="padding:16px" class="muted">As temporadas concluídas serão arquivadas aqui automaticamente a cada virada de ano (com todas as tabelas e chaves).</div>`}
+        </table>` : `<div style="padding:16px" class="muted">As temporadas concluídas serão arquivadas aqui automaticamente a cada virada de ano (com todas as divisões A–D, tabelas e chaves).</div>`}
       </div>
     </div>`;
   }
 
-  // Resolve qual temporada exibir (atual ou arquivada)
   const arch = COMP_YEAR === "current" ? null : archive.find(a => String(a.year) === String(COMP_YEAR));
+  const yearLbl = arch ? arch.year : s.season;
   const comps = fb.competitions;
 
   if (sub === "paulistao") {
     const tbl = arch ? arch.paulistao.table : c.paulistao_table;
     const brk = arch ? arch.paulistao.bracket : comps.paulistao.bracket;
     const champ = arch ? arch.paulistao.champion : comps.paulistao.champion;
-    return `${yearBar}<div class="fm-grid-2-1">
-      <div class="fm-panel">
-        <div class="fm-panel-hdr"><span class="fm-panel-title">Paulistão ${arch ? arch.year : s.season} — Classificação (Top 8 às Quartas)</span>${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : ""}</div>
-        <div class="fm-panel-body tight"><table class="fm-table">
-          <thead><tr><th>#</th><th>Clube</th><th>J</th><th>V</th><th>E</th><th>D</th><th>SG</th><th>Pts</th></tr></thead>
-          <tbody>${tbl.map((r, i) => `<tr class="${r.team === "São Paulo" ? "row-spfc" : i < 8 ? "zone-lib" : ""}"><td>${i + 1}º</td><td>${esc(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.e}</td><td>${r.d}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`).join("")}</tbody>
-        </table></div>
+    const pots = comps.paulistao.pots || DATA.catalog.paulistao_pots || {};
+    return `${yearBar}
+      <div class="fm-panel" style="margin-bottom:10px">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Novo Formato Paulistão (8 Rodadas • Sistema de 4 Potes)</span><span class="tag-pill warn">Pote 1: 3 Clássicos Obrigatórios + 5 Jogos vs Potes 2–4</span></div>
+        <div class="fm-panel-body fm-grid-4" style="font-size:11.5px">
+          ${Object.entries(pots).map(([pName, teams]) => `
+            <div><b>${esc(pName)}</b><div class="muted">${teams.map(t => clubLink(t)).join(", ")}</div></div>
+          `).join("")}
+        </div>
       </div>
-      <div class="fm-panel">
-        <div class="fm-panel-hdr"><span class="fm-panel-title">Mata-Mata do Paulistão</span></div>
-        <div class="fm-panel-body">${renderBracket(brk, ["Quartas de Final", "Semifinal", "Final"])}</div>
+      <div class="fm-grid-2-1">
+        <div class="fm-panel">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Paulistão ${yearLbl} — Classificação Geral (8R • Top 8 às Quartas)</span>${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : ""}</div>
+          <div class="fm-panel-body tight"><table class="fm-table">
+            <thead><tr><th>#</th><th>Clube</th><th>J</th><th>V</th><th>E</th><th>D</th><th>SG</th><th>Pts</th></tr></thead>
+            <tbody>${tbl.map((r, i) => `<tr class="${r.team === "São Paulo" ? "row-spfc" : i < 8 ? "zone-lib" : ""}"><td>${i + 1}º</td><td>${clubLink(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.e}</td><td>${r.d}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`).join("")}</tbody>
+          </table></div>
+        </div>
+        <div class="fm-panel">
+          <div class="fm-panel-hdr"><span class="fm-panel-title">Mata-Mata do Paulistão</span></div>
+          <div class="fm-panel-body">${renderBracket(brk, ["Quartas de Final", "Semifinal", "Final"])}</div>
+        </div>
+      </div>`;
+  }
+
+  if (sub === "serie_b") {
+    const tbl = arch ? (arch.serie_b?.table || []) : (c.serie_b_table || []);
+    const champ = arch ? arch.serie_b?.champion : comps.serie_b?.champion;
+    return `${yearBar}<div class="fm-panel">
+      <div class="fm-panel-hdr">
+        <span class="fm-panel-title">Brasileirão Série B (${yearLbl}) ${arch ? "• Finalizado" : `• Rodada ${comps.serie_b?.round || 0}/38`}</span>
+        ${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : `<span class="muted">G4 Acesso à Série A • Z4 Rebaixamento à Série C</span>`}
       </div>
+      <div class="fm-panel-body tight"><table class="fm-table">
+        <thead><tr><th>Pos</th><th>Clube</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th><th>Pts</th></tr></thead>
+        <tbody>${tbl.map((r, i) => {
+          const pos = i + 1;
+          const cls = pos <= 4 ? "zone-lib" : pos >= 17 ? "zone-z4" : "";
+          return `<tr class="${cls}"><td>${pos}º</td><td>${clubLink(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.e}</td><td>${r.d}</td><td>${r.gp}</td><td>${r.gc}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`;
+        }).join("")}</tbody>
+      </table></div>
     </div>`;
+  }
+
+  if (sub === "serie_c") {
+    const tbl = arch ? (arch.serie_c?.table || []) : (c.serie_c_table || []);
+    const champ = arch ? arch.serie_c?.champion : comps.serie_c?.champion;
+    return `${yearBar}<div class="fm-panel">
+      <div class="fm-panel-hdr">
+        <span class="fm-panel-title">Brasileirão Série C (${yearLbl}) ${arch ? "• Finalizado" : `• Rodada ${comps.serie_c?.round || 0}/19`}</span>
+        ${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : `<span class="muted">G4 Acesso à Série B • Z4 Rebaixamento à Série D</span>`}
+      </div>
+      <div class="fm-panel-body tight"><table class="fm-table">
+        <thead><tr><th>Pos</th><th>Clube</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th><th>Pts</th></tr></thead>
+        <tbody>${tbl.map((r, i) => {
+          const pos = i + 1;
+          const cls = pos <= 4 ? "zone-lib" : pos >= 17 ? "zone-z4" : "";
+          return `<tr class="${cls}"><td>${pos}º</td><td>${clubLink(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.e}</td><td>${r.d}</td><td>${r.gp}</td><td>${r.gc}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`;
+        }).join("")}</tbody>
+      </table></div>
+    </div>`;
+  }
+
+  if (sub === "serie_d") {
+    const groups = arch ? (arch.serie_d?.groups || {}) : (c.serie_d_groups || {});
+    const brk = arch ? (arch.serie_d?.bracket || {}) : (comps.serie_d?.bracket || {});
+    const champ = arch ? arch.serie_d?.champion : comps.serie_d?.champion;
+    return `${yearBar}
+      <div class="fm-panel" style="margin-bottom:12px">
+        <div class="fm-panel-hdr">
+          <span class="fm-panel-title">Brasileirão Série D (${yearLbl}) — 4 Grupos Regionais (Top 4 ao Mata-Mata • Semifinalistas sobem à Série C)</span>
+          ${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : `<span class="muted">Rotação anual com clubes regionais ascendentes</span>`}
+        </div>
+        <div class="fm-panel-body fm-grid-2">
+          ${Object.entries(groups).map(([gname, gtbl]) => `
+            <div class="fm-panel" style="margin:0">
+              <div class="fm-panel-hdr"><span class="fm-panel-title">${esc(gname)}</span></div>
+              <table class="fm-table">
+                <thead><tr><th>#</th><th>Clube</th><th>J</th><th>V</th><th>SG</th><th>Pts</th></tr></thead>
+                <tbody>${gtbl.map((r, i) => `<tr class="${i < 4 ? "zone-lib" : ""}"><td>${i + 1}º</td><td>${clubLink(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`).join("")}</tbody>
+              </table>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+      <div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Mata-Mata da Série D (Acesso à Série C)</span></div>
+        <div class="fm-panel-body">${renderBracket(brk, ["Oitavas de Final", "Quartas de Final", "Semifinal", "Final"])}</div>
+      </div>`;
   }
 
   if (sub === "copa_brasil") {
     const brk = arch ? arch.copa_brasil.bracket : comps.copa_brasil.bracket;
     const champ = arch ? arch.copa_brasil.champion : comps.copa_brasil.champion;
     return `${yearBar}<div class="fm-panel">
-      <div class="fm-panel-hdr"><span class="fm-panel-title">Copa do Brasil ${arch ? arch.year : s.season} — Fases &amp; Confrontos</span>${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : ""}</div>
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Copa do Brasil ${yearLbl} — Fases &amp; Confrontos</span>${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : ""}</div>
       <div class="fm-panel-body">${renderBracket(brk, ["3ª Fase", "Oitavas de Final", "Quartas de Final", "Semifinal", "Final"])}</div>
     </div>`;
   }
 
-  if (sub === "continental") {
-    const cname = arch ? arch.continental.name : comps.continental.name;
-    const gtbl = arch ? arch.continental.group_table : c.continental_group_table;
-    const brk = arch ? arch.continental.bracket : comps.continental.bracket;
-    const champ = arch ? arch.continental.champion : comps.continental.champion;
-    return `${yearBar}
-      <div class="fm-panel" style="margin-bottom:12px">
-        <div class="fm-panel-hdr"><span class="fm-panel-title">${esc(cname)} ${arch ? arch.year : s.season} — Grupo do São Paulo (Top 2 às Oitavas)</span>${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : ""}</div>
-        <div class="fm-panel-body tight"><table class="fm-table">
-          <thead><tr><th>#</th><th>Clube</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th><th>Pts</th></tr></thead>
-          <tbody>${gtbl.map((r, i) => `<tr class="${r.team === "São Paulo" ? "row-spfc" : i < 2 ? "zone-lib" : ""}"><td>${i + 1}º</td><td>${esc(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.e}</td><td>${r.d}</td><td>${r.gp}</td><td>${r.gc}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`).join("")}</tbody>
-        </table></div>
-      </div>
-      <div class="fm-panel">
-        <div class="fm-panel-hdr"><span class="fm-panel-title">Chaveamento Mata-Mata — ${esc(cname)}</span></div>
-        <div class="fm-panel-body">${renderBracket(brk, ["Oitavas de Final", "Quartas de Final", "Semifinal", "Final"])}</div>
-      </div>`;
+  if (sub === "libertadores" || sub === "sul_americana" || sub === "continental") {
+    const wantLib = sub === "libertadores" || (sub === "continental" && comps.continental.name === "Libertadores");
+    if (arch) {
+      const isPrim = (arch.continental.name === "Libertadores") === wantLib;
+      const obj = isPrim ? {
+        name: arch.continental.name, spfc_participating: true,
+        group_tables: { "Grupo do São Paulo": arch.continental.group_table || [] },
+        bracket: arch.continental.bracket, champion: arch.continental.champion,
+      } : (arch.continental_secondary ? {
+        name: arch.continental_secondary.name, spfc_participating: false,
+        group_tables: arch.continental_secondary.groups || {},
+        bracket: arch.continental_secondary.bracket, champion: arch.continental_secondary.champion,
+      } : null);
+      return renderContinentalView(obj, yearLbl, yearBar);
+    }
+    return renderContinentalView(wantLib ? c.libertadores_view : c.sul_americana_view, yearLbl, yearBar);
   }
 
-  // Brasileirão (padrão)
+  // Brasileirão Série A (padrão)
   const brTbl = arch ? arch.brasileirao.table : c.brasileirao_table;
   const brChamp = arch ? arch.brasileirao.champion : comps.brasileirao.champion;
   return `${yearBar}<div class="fm-panel">
     <div class="fm-panel-hdr">
-      <span class="fm-panel-title">Brasileirão Série A (${arch ? arch.year : s.season}) ${arch ? "• Finalizado" : `• Rodada ${comps.brasileirao.round}/38`}</span>
-      ${brChamp ? `<span class="tag-pill good">Campeão: ${esc(brChamp)}</span>` : `<span class="muted">G4 Libertadores • G6 Pré-Lib • Z4 Rebaixamento</span>`}
+      <span class="fm-panel-title">Brasileirão Série A (${yearLbl}) ${arch ? "• Finalizado" : `• Rodada ${comps.brasileirao.round}/38`}</span>
+      ${brChamp ? `<span class="tag-pill good">Campeão: ${esc(brChamp)}</span>` : `<span class="muted">G4 Libertadores • G6 Pré-Lib • Z4 Rebaixamento à Série B</span>`}
     </div>
     <div class="fm-panel-body tight"><table class="fm-table">
       <thead><tr><th>Pos</th><th>Clube</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th><th>Pts</th></tr></thead>
       <tbody>${brTbl.map((r, i) => {
         const pos = i + 1;
         const cls = r.team === "São Paulo" ? "row-spfc" : pos <= 4 ? "zone-lib" : pos <= 6 ? "zone-pre" : pos >= 17 ? "zone-z4" : "";
-        return `<tr class="${cls}"><td>${pos}º</td><td>${esc(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.e}</td><td>${r.d}</td><td>${r.gp}</td><td>${r.gc}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`;
+        return `<tr class="${cls}"><td>${pos}º</td><td>${clubLink(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.e}</td><td>${r.d}</td><td>${r.gp}</td><td>${r.gc}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`;
       }).join("")}</tbody>
     </table></div>
   </div>`;
 }
 
 // ==========================================================================
-// 10. MERCADO & SCOUT (GUIADO PELO TREINADOR, ATUALIZADO MENSALMENTE)
+// 10. MERCADO & SCOUT MULTIDISCIPLINAR (SINERGIA, OPORTUNIDADES & CAUDA LONGA)
 // ==========================================================================
+function submitClubPlan() {
+  const st = document.getElementById("plan-style")?.value || "pressao_alta";
+  const ag = document.getElementById("plan-age")?.value || "equilibrado";
+  const mk = document.getElementById("plan-mkt")?.value || "sul_americano";
+  sendAction("update_club_plan", { play_style_focus: st, age_profile: ag, market_focus: mk });
+}
+
 function viewMercado(sub) {
   const s = DATA.state, c = DATA.computed, fb = s.football, sc = fb.scout;
+  const met = c.scout_metrics || { k_scout: c.scout_capacity, synergy_score: 65, alignment_score: 65, staff_count: 3, max_slots: 6, tail_prob_98_pct: 0.005 };
   const avail = Math.max(0, s.finance.budget["Contratações"] - s.finance.ytd_exp["Contratações"]);
   const ban = Boolean(s.finance.transfer_ban);
+  const roleLbls = DATA.catalog.scout_role_labels || {};
+  const specLbls = DATA.catalog.scout_specialty_labels || {};
+  const persLbls = DATA.catalog.scout_personality_labels || {};
 
   if (sub === "propostas") {
     return `<div class="fm-panel" data-dl="dl-transfer-offers">
-      <div class="fm-panel-hdr"><span class="fm-panel-title">Propostas Recebidas por Atletas do São Paulo</span></div>
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Propostas Recebidas por Atletas do São Paulo (Venda &amp; Empréstimo)</span></div>
       <div class="fm-panel-body">
         ${fb.incoming_offers.length ? fb.incoming_offers.map(o => {
           const pl = fb.squad.find(x => x.id === o.player_id);
           const bv = pl ? Number(pl.book_value || 0) : 0;
-          const estProfit = o.amount - bv - o.amount * 0.12;
+          const isLoan = o.offer_type === "loan";
+          const estProfit = isLoan ? o.amount : (o.amount - bv - o.amount * 0.12);
           const dl = o.days_left ?? 10;
           return `<div class="budget-row" data-dl="dl-tr-offer-${o.id}">
             <div class="between">
-              <div><b>${esc(o.player_name)}</b> (${o.pos}, ${o.age}a, OVR ${o.ovr}) ${pl && pl.cotia ? `<span class="tag-pill good">Made in Cotia</span>` : ""} → <b>${esc(o.buyer)}</b> <span class="tag-pill ${dl <= 4 ? "bad" : "warn"}" style="margin-left:5px">Expira em ${dl}d</span></div>
+              <div><span class="tag-pill ${isLoan ? "blue" : "good"}">${isLoan ? "EMPRÉSTIMO" : "COMPRA"}</span> <b style="margin-left:5px">${esc(o.player_name)}</b> (${o.pos}, ${o.age}a, OVR ${o.ovr}) ${pl && pl.cotia ? `<span class="tag-pill good">Made in Cotia</span>` : ""} → <b>${clubLink(o.buyer)}</b> <span class="tag-pill ${dl <= 4 ? "bad" : "warn"}" style="margin-left:5px">Expira em ${dl}d</span></div>
               <div class="flex-row">
                 <b class="num" style="color:var(--green)">${fmtM(o.amount)}</b>
-                <button class="fm-btn good sm" onclick="sendAction('respond_offer',{offer_id:${o.id},accept:true})">Vender</button>
+                <button class="fm-btn good sm" onclick="sendAction('respond_offer',{offer_id:${o.id},accept:true})">${isLoan ? "Emprestar" : "Vender"}</button>
                 <button class="fm-btn sm" onclick="sendAction('respond_offer',{offer_id:${o.id},accept:false})">Recusar</button>
               </div>
             </div>
-            <div class="budget-effect">Entrada: ${fmtM(o.upfront)} + ${o.months}x de ${fmtM(o.monthly)} (recebível elegível para ${tip("FIDC", "fidc")}) • ${tip("Baixa Intangível", "baixa_intangivel")}: <b>${fmtM(bv)}</b> • Lucro contábil est. na ${tip("DRE", "dre")} (após 5% solidariedade e 7% agente): <b class="${estProfit >= 0 ? "pos-val" : "neg-val"}">${fmtSignedM(estProfit)}</b>.</div>
+            <div class="budget-effect">${isLoan
+              ? `Taxa à vista ${fmtM(o.upfront)} • Clube interessado cobre ${o.salary_cov_pct || 90}% do salário até o fim da temporada (atleta retorna na virada do ano).`
+              : `Entrada: ${fmtM(o.upfront)} + ${o.months}x de ${fmtM(o.monthly)} (recebível elegível para ${tip("FIDC", "fidc")}) • ${tip("Baixa Intangível", "baixa_intangivel")}: <b>${fmtM(bv)}</b> • Lucro contábil est. na ${tip("DRE", "dre")}: <b class="${estProfit >= 0 ? "pos-val" : "neg-val"}">${fmtSignedM(estProfit)}</b>.`
+            }</div>
           </div>`;
-        }).join("") : `<div class="muted">Nenhuma proposta recebida no momento.</div>`}
+        }).join("") : `<div class="muted">Nenhuma proposta recebida no momento. Dica: coloque atletas excedentes na Lista de Transferências ou Empréstimo na tela de Elenco.</div>`}
       </div>
     </div>`;
   }
 
-  if (sub === "chefe") {
-    return `<div class="fm-panel">
-      <div class="fm-panel-hdr">
-        <span class="fm-panel-title">Departamento de Scout • Capacidade Atual: ${c.scout_capacity}/100</span>
-        <span class="tag-pill blue">Chefe Atual: ${esc(sc.chief.name)}</span>
+  if (sub === "equipe" || sub === "chefe") {
+    const plan = sc.club_plan || { play_style_focus: "pressao_alta", age_profile: "equilibrado", market_focus: "sul_americano" };
+    return `
+      <div class="fm-grid-4" style="margin-bottom:12px">
+        <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Capacidade Efetiva (K_scout)</div><div class="kpi-big num">${met.k_scout}/100</div><div class="muted">Sem teto rígido (Cauda Longa γ=0,48)</div></div></div>
+        <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Sinergia da Equipe</div><div class="kpi-big num" style="color:${met.synergy_score >= 70 ? "var(--green)" : "var(--amber)"}">${met.synergy_score}/100</div><div class="muted">Afinidade de personalidades + ${met.core_nuclei || 2}/3 núcleos</div></div></div>
+        <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Aderência ao Planejamento</div><div class="kpi-big num" style="color:${met.alignment_score >= 70 ? "var(--green)" : "var(--amber)"}">${met.alignment_score}/100</div><div class="muted">Staff × Modelo de Clube × Técnico</div></div></div>
+        <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Chance Talento Geracional (98–99)</div><div class="kpi-big num" style="font-size:${(met.tail_prob_98_pct > 0 && met.tail_prob_98_pct < 0.0001) ? "17px" : "22px"}">${(met.tail_prob_98_pct > 0 && met.tail_prob_98_pct < 0.0001) ? "&lt; 0,0001% (&gt; 0)" : Number(met.tail_prob_98_pct || 0).toFixed(4).replace(".", ",") + "%"}</div><div class="muted">Folha Scout: R$ ${((met.staff_payroll_m || 0) * 1000).toFixed(0)}k/mês (${met.staff_count}/${met.max_slots})</div></div></div>
       </div>
-      <div class="fm-panel-body">
-        <p class="muted" style="margin-bottom:10px">A Capacidade do Scout combina o nível do Chefe de Scout (60%), Diretor Executivo de Futebol (22%) e o orçamento de CT/DM &amp; Scout (18%). Quanto maior a capacidade, maior a probabilidade de encontrar reforços de alto nível, oportunidades livres e avaliações exatas no relatório mensal.</p>
-        <div class="fm-grid-2">
-          ${DATA.catalog.scout_chiefs.map(ch => {
-            const cur = ch.name === sc.chief.name;
-            return `<div class="budget-row">
-              <div class="between"><b>${esc(ch.name)}</b><span class="tag-pill ${cur ? "good" : "blue"}">Nível ${ch.skill} • R$ ${(ch.salary * 1000).toFixed(0)}k/mês</span></div>
-              <div class="muted mt10">${esc(ch.specialty)}</div>
-              <div class="budget-effect">${esc(ch.bio)}</div>
-              <div class="mt10">${cur ? `<span class="tag-pill good">EM EXERCÍCIO</span>` : `<button class="fm-btn primary sm" onclick="sendAction('hire_scout_chief',{name:'${ch.name.replace(/'/g, "\\'")}'})">Contratar Chefe de Scout</button>`}</div>
-            </div>`;
-          }).join("")}
+
+      <div class="fm-panel" style="margin-bottom:12px">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Planejamento Esportivo / Modelo de Clube (Diretriz Presidencial)</span><span class="muted">Alinha o Scout ao estilo do técnico (${esc(fb.coach.name)}: ${esc(DATA.catalog.styles[fb.coach.preferred_style]?.label)})</span></div>
+        <div class="fm-panel-body">
+          <div class="fm-grid-3">
+            <div class="field"><label>Estilo de Jogo do Clube</label><select id="plan-style">
+              <option value="pressao_alta" ${plan.play_style_focus === "pressao_alta" ? "selected" : ""}>Pressão Alta (Gegenpressing)</option>
+              <option value="posse" ${plan.play_style_focus === "posse" ? "selected" : ""}>Posse &amp; Jogo Apoiado</option>
+              <option value="equilibrado" ${plan.play_style_focus === "equilibrado" ? "selected" : ""}>Equilibrado / Compacto</option>
+              <option value="contra_ataque" ${plan.play_style_focus === "contra_ataque" ? "selected" : ""}>Transição Rápida / Contra-Ataque</option>
+            </select></div>
+            <div class="field"><label>Perfil Etário de Contratações</label><select id="plan-age">
+              <option value="sub23_revenda" ${plan.age_profile === "sub23_revenda" ? "selected" : ""}>Sub-23 &amp; Potencial de Revenda</option>
+              <option value="equilibrado" ${plan.age_profile === "equilibrado" ? "selected" : ""}>Equilibrado (Jovens + Maduros)</option>
+              <option value="prontos_experiencia" ${plan.age_profile === "prontos_experiencia" ? "selected" : ""}>Jogadores Prontos &amp; Experiência</option>
+            </select></div>
+            <div class="field"><label>Foco Geográfico / Financeiro</label><select id="plan-mkt">
+              <option value="nacional" ${plan.market_focus === "nacional" ? "selected" : ""}>Mercado Nacional (Séries A/B/C)</option>
+              <option value="sul_americano" ${plan.market_focus === "sul_americano" ? "selected" : ""}>América do Sul &amp; Sub-23</option>
+              <option value="oportunidades" ${plan.market_focus === "oportunidades" ? "selected" : ""}>Oportunidades &amp; Fim de Contrato</option>
+              <option value="global" ${plan.market_focus === "global" ? "selected" : ""}>Mercado Global / Europa</option>
+            </select></div>
+          </div>
+          <div class="mt10"><button class="fm-btn primary sm" onclick="submitClubPlan()">Salvar Planejamento &amp; Recalibrar Scout</button></div>
         </div>
       </div>
-    </div>`;
+
+      <div class="fm-panel" style="margin-bottom:12px">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Equipe Multidisciplinar Atual (${(sc.staff || []).length}/${met.max_slots || 6} vagas)</span><span class="muted">Combine Olheiros + Analista de Dados + Analista Tático para bônus máximo de sinergia</span></div>
+        <div class="fm-panel-body">
+          <div class="scout-staff-grid">
+            ${(sc.staff || []).map(m => `
+              <div class="budget-row" style="margin:0;display:flex;flex-direction:column;justify-content:space-between">
+                <div>
+                  <div class="between"><span class="tag-pill blue">${esc(roleLbls[m.role] || m.role)}</span><b class="num">Nv. ${m.skill}</b></div>
+                  <div style="font-weight:800;margin:5px 0 3px">${esc(m.name)}</div>
+                  <div class="flex-row" style="flex-wrap:wrap;gap:4px;margin-bottom:5px">
+                    <span class="tag-pill">${esc(specLbls[m.specialty] || m.specialty)}</span>
+                    <span class="tag-pill warn">${esc(persLbls[m.personality] || m.personality)}</span>
+                  </div>
+                  <div class="muted" style="font-size:11px">${esc(m.bio)}</div>
+                </div>
+                <div class="between mt10">
+                  <span class="num muted">R$ ${(m.salary * 1000).toFixed(0)}k/mês</span>
+                  ${m.role === "chefe" ? `<span class="tag-pill good">Coordenador</span>` : `<button class="fm-btn sm" onclick="sendAction('fire_scout_member',{member_id:'${m.id}'})">Dispensar</button>`}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Profissionais Disponíveis no Mercado (${(sc.candidates || []).length})</span></div>
+        <div class="fm-panel-body tight scroll-box">
+          <table class="fm-table">
+            <thead><tr><th>Profissional</th><th>Núcleo</th><th>Especialidade</th><th>Personalidade</th><th>Nível</th><th>Salário</th><th></th></tr></thead>
+            <tbody>
+              ${(sc.candidates || []).map(cd => `
+                <tr>
+                  <td><b>${esc(cd.name)}</b><div class="muted" style="font-size:11px">${esc(cd.bio)}</div></td>
+                  <td><span class="tag-pill blue">${esc(roleLbls[cd.role] || cd.role)}</span></td>
+                  <td class="muted">${esc(specLbls[cd.specialty] || cd.specialty)}</td>
+                  <td><span class="tag-pill warn">${esc(persLbls[cd.personality] || cd.personality)}</span></td>
+                  <td class="num"><b>${cd.skill}</b></td>
+                  <td class="num">R$ ${(cd.salary * 1000).toFixed(0)}k</td>
+                  <td><button class="fm-btn sm primary" onclick="sendAction('hire_scout_member',{member_id:'${cd.id}'})">${cd.role === "chefe" ? "Trocar Coord." : "Contratar"}</button></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
   }
 
-  // Sub-aba padrão: Relatório Mensal do Scout guiado pelo Treinador
+  // Sub-aba padrão: Alvos do Treinador + Oportunidades de Mercado
+  const opps = sc.opportunities || [];
+  const renderMarketRows = (arr, isOpp = false) => arr.map(m => `
+    <tr>
+      <td><b>${esc(m.name)}</b> ${m.generational_gem ? `<span class="gem-pill">★ Joia Cauda Longa</span>` : ""}</td>
+      <td class="muted">${m.club === "Livre no mercado" ? `<span class="tag-pill good">Livre</span>` : esc(m.club)}</td>
+      <td><span class="tag-pill">${m.pos}</span></td>
+      <td class="num">${m.age}</td>
+      <td class="num"><b>${esc(m.ovr_range)}</b></td>
+      <td class="num"><span class="tag-pill ${m.fit_score >= 82 ? "good" : m.fit_score >= 70 ? "blue" : "warn"}">${m.fit_score}%</span></td>
+      <td class="muted">${esc(isOpp ? (m.opportunity_reason || m.characteristic) : m.characteristic)}</td>
+      <td class="num">${m.fee === 0 ? `<span class="tag-pill good">Livre</span>` : fmtM(m.fee)}</td>
+      <td class="num">R$ ${m.salary}k</td>
+      <td><button class="fm-btn primary sm" ${ban ? "disabled title='Transfer Ban FIFA ativo'" : ""} onclick="sendAction('buy_player',{market_id:${m.id}})">${ban ? "Bloqueado" : "Contratar"}</button></td>
+    </tr>
+  `).join("");
+
   return `
     ${ban ? `<div class="alert-strip"><div><b>TRANSFER BAN NA FIFA / CNRD ATIVO:</b> novas contratações estão bloqueadas até a quitação da Cesta Operacional/Trabalhista (${s.finance.cnrd_cases} ações CNRD • ${s.finance.salary_delay_months}m atraso).</div><button class="fm-btn sm primary" onclick="goScreen('financas','dividas')">Regularizar em Finanças</button></div>` : ""}
     <div class="fm-grid-2" style="margin-bottom:12px">
@@ -3028,90 +4395,126 @@ function viewMercado(sub) {
       </div>
       <div class="fm-panel">
         <div class="fm-panel-hdr">
-          <span class="fm-panel-title">Capacidade do Scout &amp; Verba</span>
-          <button class="fm-btn sm" onclick="setSubTab('chefe')">Gerir Scout</button>
+          <span class="fm-panel-title">Capacidade Efetiva K_scout &amp; Verba</span>
+          <button class="fm-btn sm" onclick="setSubTab('equipe')">Gerir Equipe &amp; Plano</button>
         </div>
         <div class="fm-panel-body">
           <div class="between">
-            <div><div class="muted">Capacidade do Scout</div><div class="kpi-big num">${c.scout_capacity}/100</div><div class="muted">Chefe: ${esc(sc.chief.name)} • Atualiza todo dia 01</div></div>
+            <div><div class="muted">K_scout (Sinergia ${met.synergy_score} • Alinh. ${met.alignment_score})</div><div class="kpi-big num">${met.k_scout}/100</div><div class="muted">${met.staff_count}/${met.max_slots} especialistas • Cauda Longa ativa</div></div>
             <div style="text-align:right"><div class="muted">Saldo no Teto Contratações</div><div class="kpi-big num">${fmtM(avail)}</div><div class="muted">Entrada 40% + Luvas + Intermediação (6–9%)</div></div>
           </div>
-          <div class="fm-bar" style="height:8px;margin-top:8px"><i class="${c.scout_capacity >= 72 ? "good" : c.scout_capacity >= 55 ? "blue" : "warn"}" style="width:${c.scout_capacity}%"></i></div>
+          <div class="fm-bar" style="height:8px;margin-top:8px"><i class="${met.k_scout >= 72 ? "good" : met.k_scout >= 55 ? "blue" : "warn"}" style="width:${met.k_scout}%"></i></div>
         </div>
+      </div>
+    </div>
+
+    <div class="fm-panel" style="margin-bottom:12px">
+      <div class="fm-panel-hdr">
+        <span class="fm-panel-title">Relatório Mensal (${sc.last_month}) — Alvos Alinhados ao Treinador (${sc.report.length})</span>
+      </div>
+      <div class="fm-panel-body tight scroll-box">
+        <table class="fm-table">
+          <thead><tr><th>Jogador</th><th>Clube</th><th>Pos</th><th>Idade</th><th>OVR Est.</th><th>Aderência</th><th>Perfil Pedido</th><th>Valor</th><th>Salário</th><th></th></tr></thead>
+          <tbody>${renderMarketRows(sc.report, false)}</tbody>
+        </table>
       </div>
     </div>
 
     <div class="fm-panel">
       <div class="fm-panel-hdr">
-        <span class="fm-panel-title">Relatório Mensal do Scout (${sc.last_month}) — Atletas Disponíveis para Contratação (${sc.report.length})</span>
+        <span class="fm-panel-title">Oportunidades de Mercado — Fim de Contrato &amp; Barganhas (${opps.length})</span>
+        <span class="muted">Bom custo-benefício independente do encaixe tático exato</span>
       </div>
-      <div class="fm-panel-body tight scroll-box">
-        <table class="fm-table">
-          <thead><tr><th>Jogador</th><th>Clube</th><th>Pos</th><th>Idade</th><th>OVR Est.</th><th>Aderência</th><th>Perfil Pedido</th><th>Valor</th><th>Salário</th><th></th></tr></thead>
-          <tbody>
-            ${sc.report.map(m => `
-              <tr>
-                <td><b>${esc(m.name)}</b></td>
-                <td class="muted">${esc(m.club)}</td>
-                <td><span class="tag-pill">${m.pos}</span></td>
-                <td class="num">${m.age}</td>
-                <td class="num"><b>${esc(m.ovr_range)}</b></td>
-                <td class="num"><span class="tag-pill ${m.fit_score >= 82 ? "good" : m.fit_score >= 70 ? "blue" : "warn"}">${m.fit_score}%</span></td>
-                <td class="muted">${esc(m.characteristic)}</td>
-                <td class="num">${m.fee === 0 ? `<span class="tag-pill good">Livre</span>` : fmtM(m.fee)}</td>
-                <td class="num">R$ ${m.salary}k</td>
-                <td><button class="fm-btn primary sm" ${ban ? "disabled title='Transfer Ban FIFA ativo'" : ""} onclick="sendAction('buy_player',{market_id:${m.id}})">${ban ? "Bloqueado" : "Contratar"}</button></td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
+      <div class="fm-panel-body tight">
+        ${opps.length ? `<table class="fm-table">
+          <thead><tr><th>Jogador</th><th>Origem</th><th>Pos</th><th>Idade</th><th>OVR Est.</th><th>Encaixe</th><th>Motivo da Oportunidade</th><th>Valor</th><th>Salário</th><th></th></tr></thead>
+          <tbody>${renderMarketRows(opps, true)}</tbody>
+        </table>` : `<div style="padding:12px" class="muted">Nenhuma oportunidade listada neste mês.</div>`}
       </div>
     </div>
   `;
 }
 
 // ==========================================================================
-// 11. BASE DE COTIA (SEPARADA DO MERCADO — PROMOÇÃO AUTOMÁTICA PELO TÉCNICO)
+// 11. BASE DE COTIA (PRONTIDÃO, PRESSÃO DE SAÍDA & DIRETRIZES AO TREINADOR)
 // ==========================================================================
 function viewCotia() {
   const s = DATA.state, c = DATA.computed, fb = s.football;
   const baseExec = s.politics.executives.find(e => e.role === "base");
   const cotiaBudget = s.finance.budget["Categorias de base"];
   const eff = c.budget_effects;
+  const infraEff = c.infra_effects || {};
+  const cfaAsset = (s.infrastructure?.assets?.cfa_cotia) || { level: 3, tech_level: 70 };
   const cndOk = s.finance.cnd_valid !== false;
+  const directive = fb.youth_directive || "autonomia";
 
   return `
     ${!cndOk ? `<div class="alert-strip"><div><b>LEI DE INCENTIVO AO ESPORTE BLOQUEADA (SEM CND):</b> atrasos no parcelamento fiscal (PROFUT) suspenderam as certidões negativas, cortando R$ 1,4 mi/mês de verba incentivada e aplicando -2 OVR/POT na safra de Cotia!</div><button class="fm-btn sm primary" onclick="goScreen('financas','dividas')">Regularizar CND</button></div>` : ""}
     <div class="fm-grid-4" style="margin-bottom:12px">
-      <div class="fm-panel"><div class="fm-panel-body"><div class="between"><span class="muted">Orçamento CFA Cotia</span><span class="tag-pill ${cndOk ? "good" : "bad"}">${cndOk ? "CND OK" : "SEM CND"}</span></div><div class="kpi-big num">${fmtM(cotiaBudget)}/ano</div><div class="muted">Impacto na safra: ${eff.cotia_ovr_bonus >= 0 ? "+" : ""}${eff.cotia_ovr_bonus} OVR/POT • Custo contábil R$ 0</div></div></div>
+      <div class="fm-panel"><div class="fm-panel-body"><div class="between"><span class="muted">Orçamento + CFA Cotia</span><span class="tag-pill ${cndOk ? "good" : "bad"}">${cndOk ? "CND OK" : "SEM CND"}</span></div><div class="kpi-big num">${fmtM(cotiaBudget)}/ano</div><div class="muted">CFA Nv.${cfaAsset.level}/5 (Tech ${Math.round(cfaAsset.tech_level)}) • Bônus K ${infraEff.cotia_k_bonus >= 0 ? "+" : ""}${infraEff.cotia_k_bonus || 0}</div></div></div>
       <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Diretor Executivo de Base</div><div style="font-size:16px;font-weight:800;margin-top:4px">${baseExec ? esc(baseExec.name) : "Cargo Vago"}</div><div class="muted">${baseExec ? `Nível ${baseExec.skill}` : "Contrate em Poderes & Diretoria"}</div></div></div>
-      <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Autonomia de Promoção</div><div style="font-size:16px;font-weight:800;margin-top:4px">${esc(fb.coach.name)}</div><div class="muted">Confiança na base: ${fb.coach.youth_trust || 70}/100</div></div></div>
-      <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Promovidos no Mandato</div><div class="kpi-big num">${(fb.cotia_promoted_log || []).length}</div><div class="muted">Subidas automáticas decididas pelo técnico</div></div></div>
+      <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Treinador &amp; Confiança na Base</div><div style="font-size:16px;font-weight:800;margin-top:4px">${esc(fb.coach.name)}</div><div class="muted">Base: ${fb.coach.youth_trust || 70}/100 • Relação: ${fb.coach.confidence ?? 72}/100</div></div></div>
+      <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Promovidos no Mandato</div><div class="kpi-big num">${(fb.cotia_promoted_log || []).length}</div><div class="muted">Cauda longa ativa (sem teto de potencial)</div></div></div>
+    </div>
+
+    <div class="fm-panel" style="margin-bottom:12px">
+      <div class="fm-panel-hdr">
+        <span class="fm-panel-title">Diretriz Presidencial ao Treinador sobre a Base (Presidente ↔ ${esc(fb.coach.name)})</span>
+        <span class="tag-pill blue">Atual: ${directive === "usar_mais" ? "Utilizar Mais a Base" : directive === "reduzir_exposicao" ? "Reduzir Exposição" : "Autonomia da Comissão"}</span>
+      </div>
+      <div class="fm-panel-body">
+        <div class="fm-grid-3">
+          <div class="budget-row" style="margin:0;border-color:${directive === "usar_mais" ? "#22c55e" : "var(--border)"}">
+            <b>Utilizar Mais a Base</b>
+            <div class="budget-effect">Pressiona o técnico a promover jovens prontos mais cedo e dar minutos em campo, evitando assédio e saída de graça. Pode gerar atrito se o treinador preferir veteranos.</div>
+            <div class="mt10"><button class="fm-btn sm ${directive === "usar_mais" ? "good" : "primary"}" ${directive === "usar_mais" ? "disabled" : ""} onclick="sendAction('set_youth_directive',{mode:'usar_mais'})">${directive === "usar_mais" ? "✓ Em Vigor" : "Cobrar Uso da Base"}</button></div>
+          </div>
+          <div class="budget-row" style="margin:0;border-color:${directive === "autonomia" ? "#60a5fa" : "var(--border)"}">
+            <b>Autonomia da Comissão</b>
+            <div class="budget-effect">Deixa o treinador decidir o ritmo natural de integração de Cotia conforme o perfil dele, sem interferência da presidência.</div>
+            <div class="mt10"><button class="fm-btn sm ${directive === "autonomia" ? "good" : ""}" ${directive === "autonomia" ? "disabled" : ""} onclick="sendAction('set_youth_directive',{mode:'autonomia'})">${directive === "autonomia" ? "✓ Em Vigor" : "Dar Autonomia"}</button></div>
+          </div>
+          <div class="budget-row" style="margin:0;border-color:${directive === "reduzir_exposicao" ? "#f59e0b" : "var(--border)"}">
+            <b>Reduzir Exposição da Base</b>
+            <div class="budget-effect">Evita queimar garotos ainda verdes em jogos de alta pressão. Atenção: segurar jovens já prontos (≥ 84%) aumenta o risco de insatisfação e recusa de renovação!</div>
+            <div class="mt10"><button class="fm-btn sm ${directive === "reduzir_exposicao" ? "good" : ""}" ${directive === "reduzir_exposicao" ? "disabled" : ""} onclick="sendAction('set_youth_directive',{mode:'reduzir_exposicao'})">${directive === "reduzir_exposicao" ? "✓ Em Vigor" : "Segurar Exposição"}</button></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="fm-grid-2-1">
       <div class="fm-panel">
         <div class="fm-panel-hdr">
           <span class="fm-panel-title">Elenco Sub-20 / Sub-17 em Formação — CFA Laudo Natel (Cotia)</span>
-          <span class="muted">A presidência define o orçamento; o técnico decide quem sobe</span>
+          <span class="muted">Jovens prontos (≥ 84%) sem promoção sofrem assédio e podem sair de graça!</span>
         </div>
         <div class="fm-panel-body tight">
           <table class="fm-table">
-            <thead><tr><th>Jovem</th><th>Pos</th><th>Idade</th><th>OVR / POT</th><th>Perfil</th><th>Prontidão p/ Profissional</th></tr></thead>
+            <thead><tr><th>Jovem</th><th>Pos</th><th>Idade</th><th>OVR / POT</th><th>Contrato</th><th>Satisfação / Assédio</th><th>Prontidão</th><th></th></tr></thead>
             <tbody>
-              ${(fb.cotia_academy || []).slice().sort((a, b) => b.readiness - a.readiness).map(y => `
-                <tr>
-                  <td><b>${esc(y.name)}</b></td>
+              ${(fb.cotia_academy || []).slice().sort((a, b) => b.readiness - a.readiness).map(y => {
+                const sat = y.satisfaction ?? 78;
+                const har = y.harassment_clubs || [];
+                const refRen = Boolean(y.refusing_renewal);
+                return `<tr>
+                  <td><b>${esc(y.name)}</b> ${y.pot >= 90 ? `<span class="gem-pill">★ Joia</span>` : ""}<div class="muted" style="font-size:11px">${esc(y.trait)}</div></td>
                   <td><span class="tag-pill">${y.pos}</span></td>
                   <td class="num">${y.age}</td>
-                  <td class="num"><b>${y.ovr}</b> / <span style="color:var(--green)">${y.pot}</span></td>
-                  <td class="muted">${esc(y.trait)}</td>
-                  <td style="min-width:150px">
-                    <div class="between" style="font-size:11px"><b class="num">${y.readiness}%</b><span class="muted">${y.readiness >= 82 ? "No radar do técnico" : "Em formação"}</span></div>
-                    <div class="fm-bar"><i class="${y.readiness >= 82 ? "good" : "blue"}" style="width:${y.readiness}%"></i></div>
+                  <td class="num"><b>${y.ovr}</b> / <span style="color:var(--green)"><b>${y.pot}</b></span></td>
+                  <td class="num">${y.contract_end || s.season + 2}</td>
+                  <td>
+                    <span class="num" style="color:${sat < 50 ? "#ff8a90" : sat < 70 ? "var(--amber)" : "var(--green)"}"><b>${sat}%</b></span>
+                    ${refRen ? `<div><span class="tag-pill bad">Recusa renovar!</span></div>` : ""}
+                    ${har.length ? `<div class="muted" style="font-size:10.5px">Assédio: ${har.map(esc).join(", ")}</div>` : ""}
                   </td>
-                </tr>
-              `).join("")}
+                  <td style="min-width:130px">
+                    <div class="between" style="font-size:11px"><b class="num">${y.readiness}%</b><span class="muted">${y.readiness >= 84 ? "Pronto!" : "Formação"}</span></div>
+                    <div class="fm-bar"><i class="${y.readiness >= 84 ? "good" : "blue"}" style="width:${y.readiness}%"></i></div>
+                  </td>
+                  <td><button class="fm-btn sm ${refRen ? "" : "primary"}" onclick="sendAction('renew_cotia_contract',{youth_id:${y.id}})">Renovar</button></td>
+                </tr>`;
+              }).join("")}
             </tbody>
           </table>
         </div>
@@ -3125,7 +4528,7 @@ function viewCotia() {
               <div class="stat-ico g">${p.pos}</div>
               <div><b>${esc(p.name)}</b> (${p.age}a • OVR ${p.ovr}/POT ${p.pot})<div class="muted">Promovido em ${fmtDateBR(p.date)} por ${esc(p.coach)}</div></div>
             </div>
-          `).join("") : `<div class="muted">O treinador ainda não promoveu nenhum atleta de Cotia nesta temporada. Acompanhe a evolução mensal de prontidão ao lado.</div>`}
+          `).join("") : `<div class="muted">O treinador ainda não promoveu nenhum atleta de Cotia nesta temporada. Use as diretrizes acima se quiser acelerar a integração.</div>`}
         </div>
       </div>
     </div>

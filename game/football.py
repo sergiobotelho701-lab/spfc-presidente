@@ -1,16 +1,18 @@
-"""Simulação de futebol v5:
-- Motor probabilístico Log-Linear de Poisson calibrado com dominância técnica (O_i) e
-  modificadores secundários limitados a [-10, +10] (Δ_mod) e penalidade salarial (Π_fin = 6*D_i);
-- Simulação 100% simétrica de todos os clubes adversários (Overall, treinador/estilo, adequação
-  posicional, físico/dinâmica e situação fiscal com eventuais atrasos salariais);
-- Calendário real completo (Jan–Dez, quartas e domingos), tabelas, arquivo histórico, Cotia e Scout.
+"""Simulação de futebol v7:
+- Motor probabilístico Log-Linear (α=0,030) + Matriz Conjunta Dixon-Coles 9×9 (ρ=-0,10),
+  pré-temporada Série A (J1–J6), fadiga de sequência (≤3d) e simetria completa dos clubes;
+- Paulistão em 8 rodadas (4 potes com clássicos obrigatórios), Pirâmide Nacional (Séries A/B/C/D)
+  e Libertadores + Sul-Americana simultâneas;
+- Scout multidisciplinar com cauda longa sem teto rígido, DM transparente com relatório mensal,
+  Cotia com pressão de saída e diretrizes ao técnico, Arbitragem com CBF/geladeira e Relatório
+  Completo de Partida.
 """
 
 import math
 import random
 from copy import deepcopy
 from datetime import date, timedelta
-from . import data, finance
+from . import data, finance, infrastructure, refereeing, scout_system, coaches, competitions_pyramid
 
 
 TACTICS_STYLE = {
@@ -313,10 +315,14 @@ def sequence_fatigue_penalty(days_since: int, repeated_starters: int) -> float:
 
 # ---------------------------------------------------------------- Simulação Simétrica dos Clubes Adversários
 def _team_strength(name: str) -> int:
-    for pool in (data.SERIE_A, data.SERIE_B, data.PAULISTAO, data.LIBERTADORES_POOL, data.SULAMERICANA_POOL):
+    for pool in (
+        data.SERIE_A, data.SERIE_B, data.SERIE_C, data.SERIE_D,
+        data.REGIONAL_ASCENDING_POOL, data.PAULISTAO,
+        data.LIBERTADORES_POOL, data.SULAMERICANA_POOL,
+    ):
         if name in pool:
             return pool[name]
-    return 70
+    return 65
 
 
 def _build_opponent_club(name: str, base_ovr: int, seed_offset: int = 0) -> dict:
@@ -324,9 +330,15 @@ def _build_opponent_club(name: str, base_ovr: int, seed_offset: int = 0) -> dict
     style = data.TEAM_STYLES.get(name)
     if not style:
         style = "posse" if base_ovr >= 75 else ("contra_ataque" if base_ovr <= 66 else rng.choice(["equilibrado", "contra_ataque", "pressao_alta"]))
-    fin_h = CLUB_FINANCIAL_BASE.get(name, int(_clamp(44 + (base_ovr - 58) * 1.4 + rng.randint(-10, 10), 35, 86)))
+    fin_h = CLUB_FINANCIAL_BASE.get(name, int(_clamp(44 + (base_ovr - 58) * 1.4 + rng.randint(-10, 10), 32, 86)))
     coach_tac = int(_clamp(base_ovr + rng.randint(-6, 7), 48, 86))
     delay_m = 1 if (fin_h <= 46 and rng.random() < 0.40) else 0
+    key_positions = ["ATA", "MEI", "ZAG", "VOL", "GOL"]
+    key_players = []
+    for kpos in key_positions[:4]:
+        pname = f"{rng.choice(data.FIRST_NAMES)} {rng.choice(data.LAST_NAMES)}"
+        povr = int(_clamp(base_ovr + rng.randint(-2, 5), 52, 88))
+        key_players.append({"name": pname, "pos": kpos, "ovr": povr, "age": rng.randint(20, 33)})
     return {
         "name": name,
         "overall": float(base_ovr),
@@ -343,13 +355,19 @@ def _build_opponent_club(name: str, base_ovr: int, seed_offset: int = 0) -> dict
         "season_matches_played": 0,
         "last_match_date": None,
         "rotated_last": False,
+        "recent_results": [],
+        "key_players": key_players,
     }
 
 
 def create_opponent_clubs() -> dict:
-    """Cria a estrutura simétrica para todos os clubes adversários das 4 competições."""
+    """Cria a estrutura simétrica para todos os clubes da Pirâmide Nacional (A/B/C/D), Paulistão e Continentais."""
     clubs = {}
-    for pool in (data.SERIE_A, data.SERIE_B, data.PAULISTAO, data.LIBERTADORES_POOL, data.SULAMERICANA_POOL):
+    for pool in (
+        data.SERIE_A, data.SERIE_B, data.SERIE_C, data.SERIE_D,
+        data.REGIONAL_ASCENDING_POOL, data.PAULISTAO,
+        data.LIBERTADORES_POOL, data.SULAMERICANA_POOL,
+    ):
         for name, ovr in pool.items():
             if name != "São Paulo" and name not in clubs:
                 clubs[name] = _build_opponent_club(name, ovr)
@@ -386,7 +404,7 @@ def evaluate_opponent_strength(
     if days_since <= 3:
         if (is_minor_match or club["fitness"] < 76.0) and club.get("coach_adaptability", 55) >= 44:
             rotated = True
-            ovr_eff = max(50.0, ovr_eff - 2.3)  # banco tem menor OVR mas evita desgaste severo
+            ovr_eff = max(50.0, ovr_eff - 2.3)
             seq_pen = 0.0
         else:
             seq_pen = -4.2 if club["fitness"] < 78.0 else -3.4
@@ -418,7 +436,14 @@ def evaluate_opponent_strength(
     }
 
 
-def _update_opponent_after_match(state: dict, name: str, goals_for: int, goals_against: int, rotated: bool = False) -> None:
+def _update_opponent_after_match(
+    state: dict,
+    name: str,
+    goals_for: int,
+    goals_against: int,
+    rotated: bool = False,
+    opp_name: str = "",
+) -> None:
     if name == "São Paulo":
         return
     club = get_opponent_club(state, name)
@@ -434,6 +459,14 @@ def _update_opponent_after_match(state: dict, name: str, goals_for: int, goals_a
     club["season_matches_played"] = int(club.get("season_matches_played", 0)) + 1
     club["last_match_date"] = state.get("date")
     club["rotated_last"] = rotated
+    rec = club.setdefault("recent_results", [])
+    rec.insert(0, {
+        "date": state.get("date"),
+        "opp": opp_name,
+        "score": f"{goals_for}-{goals_against}",
+        "res": "V" if won else ("D" if lost else "E"),
+    })
+    club["recent_results"] = rec[:6]
 
 
 def update_opponents_monthly(state: dict) -> None:
@@ -442,7 +475,6 @@ def update_opponents_monthly(state: dict) -> None:
     for club in clubs.values():
         club["fitness"] = round(_clamp(club["fitness"] + random.uniform(5.0, 10.0), 68.0, 96.0), 1)
         club["positional_fit"] = round(_clamp(club["positional_fit"] + random.uniform(-4.5, 4.5), 68.0, 96.0), 1)
-        # Dinâmica fiscal realista: clubes saudáveis pagam em dia; clubes pressionados podem atrasar salários
         fh = club["financial_health"]
         if fh < 55:
             if random.random() < (58 - fh) / 85.0:
@@ -471,8 +503,8 @@ def _sim_neutral_score(
     ea = evaluate_opponent_strength(state, away_name, vs_style=ch["style"], match_date=state.get("date"), is_minor_match=is_minor_match)
     la, lb, _ = compute_match_lambdas(eh["s_eff"], ea["s_eff"], home_adv=3.0)
     ga, gb = sample_dixon_coles_score(la, lb)
-    _update_opponent_after_match(state, home_name, ga, gb, rotated=eh["rotated"])
-    _update_opponent_after_match(state, away_name, gb, ga, rotated=ea["rotated"])
+    _update_opponent_after_match(state, home_name, ga, gb, rotated=eh["rotated"], opp_name=away_name)
+    _update_opponent_after_match(state, away_name, gb, ga, rotated=ea["rotated"], opp_name=home_name)
     pen = None
     if knockout and ga == gb:
         pa, pb = random.randint(3, 5), random.randint(3, 5)
@@ -524,23 +556,26 @@ def _nth_weekday_on_or_after(year: int, month: int, day: int, weekday: int) -> d
 
 
 def _generate_season_dates(season: int) -> dict:
-    """Gera datas reais sem colisões para todas as 4 competições (Jan–Dez, quartas e domingos)."""
-    # 1. Paulistão: 12 rodadas (Jan 17 a Fev 28) + Quartas, Semi e Final em Março
+    """Gera datas reais sem colisões (Jan–Dez, quartas e domingos):
+       - Paulistão: exatamente 8 rodadas (Formato Suíço / 4 Potes) + Quartas, Semi e Final em Março.
+    """
     d_start = _nth_weekday_on_or_after(season, 1, 14, 6)  # primeiro domingo >= 14/01
     pau_dates = []
     cur = d_start
-    while len(pau_dates) < 12:
+    while len(pau_dates) < 8:
         pau_dates.append(cur.isoformat())
         cur = cur + timedelta(days=3 if cur.weekday() == 6 else 4)  # Dom -> Qua -> Dom
-    # Quartas, Semi e Final nos próximos 3 domingos (Março)
+    # Quartas, Semi e Final nos próximos 3 domingos após as 8 rodadas
     ko_sun = cur if cur.weekday() == 6 else (cur + timedelta(days=(6 - cur.weekday())))
+    if ko_sun <= date.fromisoformat(pau_dates[-1]):
+        ko_sun += timedelta(days=7)
     pau_ko_dates = [
         ko_sun.isoformat(),
         (ko_sun + timedelta(days=7)).isoformat(),
         (ko_sun + timedelta(days=14)).isoformat(),
     ]
 
-    # 2. Datas fixas de Copa do Brasil (5 datas, quartas/domingos livres)
+    # 2. Datas fixas de Copa do Brasil (5 datas, quartas livres)
     cdb_dates = [
         _nth_weekday_on_or_after(season, 3, 25, 2).isoformat(),   # 3ª Fase (fim de março)
         _nth_weekday_on_or_after(season, 5, 17, 2).isoformat(),   # Oitavas (maio)
@@ -549,7 +584,7 @@ def _generate_season_dates(season: int) -> dict:
         _nth_weekday_on_or_after(season, 11, 8, 2).isoformat(),   # Final (novembro)
     ]
 
-    # 3. Datas da Continental (6 rodadas de grupos + Oitavas, Quartas, Semi, Final = 10 datas)
+    # 3. Datas das Continentais (6 rodadas de grupos + Oitavas, Quartas, Semi, Final = 10 datas)
     cont_group_dates = [
         _nth_weekday_on_or_after(season, 4, 5, 2).isoformat(),
         _nth_weekday_on_or_after(season, 4, 19, 2).isoformat(),
@@ -568,9 +603,8 @@ def _generate_season_dates(season: int) -> dict:
     reserved = set(pau_dates + pau_ko_dates + cdb_dates + cont_group_dates + cont_ko_dates)
 
     # 4. Brasileirão: exatamente 38 datas entre início de Abril e início de Dezembro sem colidir com reserved
-    br_start = _nth_weekday_on_or_after(season, 4, 1, 6)  # primeiro domingo de abril
-    sundays = []
-    wednesdays = []
+    br_start = _nth_weekday_on_or_after(season, 4, 1, 6)
+    sundays, wednesdays = [], []
     d = br_start
     end_limit = date(season, 12, 8)
     while d <= end_limit:
@@ -582,11 +616,9 @@ def _generate_season_dates(season: int) -> dict:
                 wednesdays.append(iso)
         d += timedelta(days=1)
 
-    # Usa todos os domingos (~35) + quartas espaçadas para completar exatamente 38 rodadas
     need_wed = max(0, 38 - len(sundays))
     step = max(1, len(wednesdays) // max(1, need_wed))
     picked_wed = [wednesdays[i] for i in range(0, len(wednesdays), step)][:need_wed]
-    # Se ainda faltar, completa com as quartas restantes
     for w in wednesdays:
         if len(sundays) + len(picked_wed) >= 38:
             break
@@ -626,26 +658,30 @@ def _round_robin_pairs(teams: list[str], rounds: int) -> list[list[tuple[str, st
     return out
 
 
-# ---------------------------------------------------------------- Criação da temporada e competições
+# ---------------------------------------------------------------- Criação da temporada e competições (v7)
 def create_season_competitions(
     season: int,
     continental: str = "Sul-Americana",
     serie_a_clubs: dict | None = None,
+    serie_b_clubs: dict | None = None,
+    serie_c_clubs: dict | None = None,
+    serie_d_clubs: dict | None = None,
 ) -> dict:
     dates = _generate_season_dates(season)
 
-    # 1. Paulistão (16 clubes, 12 rodadas + Quartas/Semi/Final)
+    # 1. Paulistão (16 clubes em 4 Potes, EXATAMENTE 8 rodadas + Quartas/Semi/Final)
     pau_teams = ["São Paulo"] + list(data.PAULISTAO.keys())[:15]
     pau_table = {t: _make_table_row(t) for t in pau_teams}
-    pau_rr = _round_robin_pairs(pau_teams, 12)
+    pau_rounds, pau_pots = competitions_pyramid.build_paulistao_pots_schedule()
     pau_schedule = []
-    for idx, pairs in enumerate(pau_rr):
+    for idx, pairs in enumerate(pau_rounds):
         sp_pair = next(((h, a) for h, a in pairs if "São Paulo" in (h, a)), None)
         opp = sp_pair[1] if sp_pair[0] == "São Paulo" else sp_pair[0]
         home = sp_pair[0] == "São Paulo"
         pau_schedule.append({
             "round": idx + 1, "date": dates["pau_group"][idx], "pairs": pairs,
-            "opp": opp, "opp_str": _team_strength(opp), "home": home, "played": False, "score": None,
+            "opp": opp, "opp_str": _team_strength(opp), "home": home,
+            "is_classic": opp in data.RIVAIS, "played": False, "score": None, "match_id": None,
         })
 
     # 2. Brasileirão Série A (20 clubes, 38 rodadas completas)
@@ -662,8 +698,14 @@ def create_season_competitions(
         home = sp_pair[0] == "São Paulo"
         br_schedule.append({
             "round": idx + 1, "date": dates["br"][idx], "pairs": pairs,
-            "opp": opp, "opp_str": _team_strength(opp), "home": home, "played": False, "score": None,
+            "opp": opp, "opp_str": _team_strength(opp), "home": home, "played": False, "score": None, "match_id": None,
         })
+
+    # 2b. Pirâmide Nacional: Séries B, C e D simuladas ativamente
+    pyramid = competitions_pyramid.create_national_pyramid(
+        season, dates["br"],
+        serie_b_clubs=serie_b_clubs, serie_c_clubs=serie_c_clubs, serie_d_clubs=serie_d_clubs,
+    )
 
     # 3. Copa do Brasil (3ª Fase -> Oitavas -> Quartas -> Semi -> Final)
     cdb_pool = [t for t in data.COPA_BR_POOL.keys() if t != "São Paulo"]
@@ -672,7 +714,7 @@ def create_season_competitions(
     cdb_r1_pairs = [(cdb_32[i], cdb_32[i + 1]) for i in range(0, 32, 2)]
     cdb_stages = ["3ª Fase", "Oitavas de Final", "Quartas de Final", "Semifinal", "Final"]
 
-    # 4. Continental (Grupo de 4 times com 6 rodadas ida/volta + Oitavas -> Final)
+    # 4. Continental do São Paulo (Libertadores OU Sul-Americana) + Continental Paralela (ambas simultâneas!)
     cont_pool = data.LIBERTADORES_POOL if continental == "Libertadores" else data.SULAMERICANA_POOL
     cont_all = list(cont_pool.keys())
     random.shuffle(cont_all)
@@ -688,18 +730,26 @@ def create_season_competitions(
         home = sp_pair[0] == "São Paulo"
         cont_group_sched.append({
             "round": idx + 1, "date": dates["cont_group"][idx], "pairs": pairs,
-            "opp": opp, "opp_str": _team_strength(opp), "home": home, "played": False, "score": None,
+            "opp": opp, "opp_str": _team_strength(opp), "home": home, "played": False, "score": None, "match_id": None,
         })
+
+    other_cont_name = "Libertadores" if continental == "Sul-Americana" else "Sul-Americana"
+    cont_secondary = competitions_pyramid.create_secondary_continental(
+        season, other_cont_name, dates["cont_group"], dates["cont_ko"], serie_a_clubs=sa_map,
+    )
 
     return {
         "season": season,
         "paulistao": {
             "name": "Paulistão",
+            "format_label": "Formato Suíço / 4 Potes (8 Rodadas + Mata-Mata)",
+            "total_rounds": 8,
+            "pots": pau_pots,
             "table": pau_table,
             "schedule": pau_schedule,
-            "ko_dates": dates["pau_ko"],  # [Quartas, Semi, Final]
+            "ko_dates": dates["pau_ko"],
             "bracket": {"Quartas de Final": [], "Semifinal": [], "Final": []},
-            "ko_stage_idx": 0,            # 0=Quartas, 1=Semi, 2=Final, 3=Concluído
+            "ko_stage_idx": 0,
             "spfc_alive": True,
             "champion": None,
             "result": None,
@@ -713,6 +763,9 @@ def create_season_competitions(
             "result": None,
             "relegated": [],
         },
+        "serie_b": pyramid["serie_b"],
+        "serie_c": pyramid["serie_c"],
+        "serie_d": pyramid["serie_d"],
         "copa_brasil": {
             "name": "Copa do Brasil",
             "stages": cdb_stages,
@@ -726,6 +779,7 @@ def create_season_competitions(
         },
         "continental": {
             "name": continental,
+            "spfc_participating": True,
             "group_table": group_table,
             "group_schedule": cont_group_sched,
             "ko_stages": ["Oitavas de Final", "Quartas de Final", "Semifinal", "Final"],
@@ -738,12 +792,13 @@ def create_season_competitions(
             "champion": None,
             "result": None,
         },
+        "continental_secondary": cont_secondary,
     }
 
 
-# ---------------------------------------------------------------- Inicialização do futebol, Cotia e Scout
-def _generate_cotia_academy(start_id: int, count: int = 10) -> tuple[list[dict], int]:
-    rng = random.Random(2027)
+# ---------------------------------------------------------------- Inicialização do futebol, Cotia, DM e Scout
+def _generate_cotia_academy(start_id: int, count: int = 10, k_cotia: float = 78.0, season: int = data.FIRST_SEASON, rng: random.Random | None = None) -> tuple[list[dict], int]:
+    r = rng or random.Random(2027 + start_id)
     positions = ["GOL", "ZAG", "ZAG", "LD", "LE", "VOL", "MEI", "MEI", "ATA", "ATA"]
     traits = ["Veloz", "Técnico", "Liderança", "Finalizador", "Versátil", "Intenso", "Bola Parada", "Construtor"]
     academy = []
@@ -751,13 +806,14 @@ def _generate_cotia_academy(start_id: int, count: int = 10) -> tuple[list[dict],
     for i in range(count):
         pos = positions[i % len(positions)]
         for _ in range(20):
-            name = f"{rng.choice(data.FIRST_NAMES)} {rng.choice(data.LAST_NAMES)}"
+            name = f"{r.choice(data.FIRST_NAMES)} {r.choice(data.LAST_NAMES)}"
             if name not in used:
                 used.add(name)
                 break
-        age = rng.randint(16, 19)
-        ovr = rng.randint(56, 63)
-        pot = rng.randint(73, 86)
+        age = r.randint(16, 19)
+        ovr = r.randint(56, 63)
+        # Cauda longa sem teto rígido aplicada à captação de Cotia!
+        pot = max(ovr + 8, scout_system.sample_long_tail_rating(k_cotia, rng=r, floor=70))
         academy.append({
             "id": start_id + i,
             "name": name,
@@ -765,10 +821,24 @@ def _generate_cotia_academy(start_id: int, count: int = 10) -> tuple[list[dict],
             "age": age,
             "ovr": ovr,
             "pot": pot,
-            "readiness": rng.randint(35, 82),  # 0-100; treinador promove quando >= 86
-            "trait": rng.choice(traits),
+            "readiness": r.randint(35, 83),
+            "trait": r.choice(traits),
+            "contract_end": season + r.randint(1, 3),
+            "months_ready_waiting": 0,
+            "satisfaction": r.randint(72, 88),
+            "harassment_clubs": [],
+            "refusing_renewal": False,
         })
     return academy, start_id + count + 5
+
+
+def create_initial_medical() -> dict:
+    return {
+        "chief": deepcopy(data.MEDICAL_CHIEFS[0]),
+        "monthly_injuries": [],
+        "monthly_reports": [],
+        "matches_this_month": 0,
+    }
 
 
 def create_initial_football() -> dict:
@@ -791,29 +861,38 @@ def create_initial_football() -> dict:
             "acquisition_cost": acq, "book_value": bv, "monthly_amort": mam,
             "fitness": 95, "morale": 68, "injured": 0, "goals": 0, "assists": 0, "apps": 0,
             "cotia": is_cotia,
+            "transfer_listed": False, "loan_listed": False, "separated": False, "unhappy_reason": None,
         })
 
-    academy, next_id = _generate_cotia_academy(len(squad) + 1, count=10)
+    academy, next_id = _generate_cotia_academy(len(squad) + 1, count=10, k_cotia=79.0, season=data.FIRST_SEASON)
     coach = deepcopy(data.COACH_INITIAL)
     coach.setdefault("confidence", 72)
+    coach.setdefault("promises", [])
+    coach.setdefault("promises_labels", [])
     fb = {
         "next_player_id": next_id,
         "squad": squad,
         "coach": coach,
+        "coach_market": coaches.create_initial_coach_market(),
+        "coach_negotiation": None,
+        "friendly_termination": None,
         "cotia_academy": academy,
         "cotia_promoted_log": [],
-        "scout": {
-            "chief": deepcopy(data.SCOUT_CHIEFS[0]),
-            "coach_requests": [],
-            "report": [],
-            "last_month": "",
-        },
+        "youth_directive": "autonomia",  # "autonomia" | "usar_mais" | "reduzir_exposicao"
+        "scout": scout_system.create_initial_scout_state(),
+        "medical": create_initial_medical(),
+        "refereeing": refereeing.create_initial_refereeing(),
         "incoming_offers": [],
         "competitions": create_season_competitions(data.FIRST_SEASON, continental="Sul-Americana"),
         "clubs": create_opponent_clubs(),
         "season_archive": [],
         "serie_a_pool": deepcopy(data.SERIE_A),
+        "serie_b_pool": deepcopy(data.SERIE_B),
+        "serie_c_pool": deepcopy(data.SERIE_C),
+        "serie_d_pool": deepcopy(data.SERIE_D),
         "last_match": None,
+        "match_reports": [],
+        "next_match_id": 1,
         "history": [],
         "position_history": [],
         "titles": [],
@@ -830,7 +909,121 @@ def create_initial_football() -> dict:
     return fb
 
 
-# ---------------------------------------------------------------- Scout guiado pelo Treinador + Cotia automática
+# ---------------------------------------------------------------- Departamento Médico Transparente (v7)
+def compute_medical_modifiers(state: dict) -> dict:
+    """Expõe modificadores transparentes da gestão do DM: CT Barra Funda + Orçamento CT/DM + Chefe do DM."""
+    fb = state["football"]
+    med = fb.setdefault("medical", create_initial_medical())
+    chief = med.get("chief") or data.MEDICAL_CHIEFS[0]
+    eff = finance.budget_area_effects(state)
+    infra_eff = infrastructure.compute_infrastructure_effects(state)
+
+    chief_inj_mult = round(max(0.76, min(1.16, 1.0 - (chief["skill"] - 68) * 0.011)), 3)
+    chief_rec_mult = round(max(0.75, min(1.15, 1.0 - (chief["skill"] - 68) * 0.010)), 3)
+
+    # Combinação multiplicativa transparente
+    total_inj_mult = round(max(0.45, min(2.20, eff["injury_mult"] * infra_eff["ct_injury_mult"] * chief_inj_mult)), 3)
+    muscle_change_pct = round((total_inj_mult - 1.0) * 100.0, 1)  # negativo = redução de lesões!
+    recovery_days_mult = round(max(0.65, min(1.35, chief_rec_mult * (1.0 - infra_eff["ct_recovery_bonus"] * 0.04))), 3)
+    recovery_change_pct = round((recovery_days_mult - 1.0) * 100.0, 1)  # negativo = recuperação mais rápida!
+    total_rec_bonus = int(eff["recovery_bonus"] + infra_eff["ct_recovery_bonus"] + (1 if chief["skill"] >= 80 else 0))
+
+    ct_asset = (state.get("infrastructure") or {}).get("assets", {}).get("ct_barra_funda", {"level": 3, "tech_level": 68, "condition": 78})
+    return {
+        "chief_name": chief["name"],
+        "chief_skill": chief["skill"],
+        "chief_specialty": chief.get("specialty", ""),
+        "ct_level": ct_asset.get("level", 3),
+        "ct_tech": round(float(ct_asset.get("tech_level", 68)), 0),
+        "ct_condition": round(float(ct_asset.get("condition", 78)), 0),
+        "budget_injury_mult": eff["injury_mult"],
+        "ct_injury_mult": infra_eff["ct_injury_mult"],
+        "chief_injury_mult": chief_inj_mult,
+        "effective_injury_mult": total_inj_mult,
+        "muscle_injury_change_pct": muscle_change_pct,
+        "recovery_time_change_pct": recovery_change_pct,
+        "recovery_days_mult": recovery_days_mult,
+        "total_recovery_bonus": total_rec_bonus,
+    }
+
+
+def hire_medical_chief(state: dict, chief_name: str) -> tuple[bool, str]:
+    cand = next((c for c in data.MEDICAL_CHIEFS if c["name"] == chief_name), None)
+    if not cand:
+        return False, "Chefe do Departamento Médico não encontrado."
+    med = state["football"].setdefault("medical", create_initial_medical())
+    if med["chief"]["name"] == chief_name:
+        return False, f"{chief_name} já chefia o REFFIS Plus / DM."
+    med["chief"] = deepcopy(cand)
+    mods = compute_medical_modifiers(state)
+    return True, (
+        f"{chief_name} contratado para chefiar o Departamento Médico! "
+        f"Modificador atual de lesões musculares: {mods['muscle_injury_change_pct']:+.1f}% | "
+        f"Tempo médio de recuperação: {mods['recovery_time_change_pct']:+.1f}%."
+    )
+
+
+def generate_monthly_dm_report(state: dict, month_label: str) -> dict:
+    """Consolida o relatório mensal visual do DM e envia à Caixa de Entrada."""
+    fb = state["football"]
+    med = fb.setdefault("medical", create_initial_medical())
+    mods = compute_medical_modifiers(state)
+    inj_list = list(med.get("monthly_injuries", []))
+    matches_m = int(med.get("matches_this_month", 0))
+    expected_inj = round(max(0.4, matches_m * 0.28 * mods["effective_injury_mult"]), 1)
+    avg_fit = round(sum(p["fitness"] for p in fb["squad"]) / max(1, len(fb["squad"])), 1)
+    workload_label = "Muito Alta" if matches_m >= 8 else ("Alta" if matches_m >= 6 else ("Moderada" if matches_m >= 3 else "Leve"))
+
+    report = {
+        "month": month_label,
+        "date": state["date"],
+        "matches_played": matches_m,
+        "workload_label": workload_label,
+        "avg_squad_fitness": avg_fit,
+        "injuries": inj_list,
+        "actual_injuries": len(inj_list),
+        "expected_injuries": expected_inj,
+        "active_injured": [
+            {"name": p["name"], "pos": p["pos"], "games_left": p["injured"]}
+            for p in fb["squad"] if p["injured"] > 0
+        ],
+        "modifiers": mods,
+    }
+    med.setdefault("monthly_reports", []).insert(0, report)
+    med["monthly_reports"] = med["monthly_reports"][:12]
+    med["monthly_injuries"] = []
+    med["matches_this_month"] = 0
+
+    # Envia card visual estruturado do DM para a Caixa de Entrada!
+    mid = state.get("next_msg_id", 1)
+    state["next_msg_id"] = mid + 1
+    body_txt = (
+        f"Relatório mensal do REFFIS Plus ({month_label}): {len(inj_list)} lesão(ões) registrada(s) "
+        f"(esperado: {expected_inj:.1f}) em {matches_m} partida(s) — carga física {workload_label}. "
+        f"Impacto da estrutura atual (CT Nv.{mods['ct_level']} + {mods['chief_name']}): "
+        f"{mods['muscle_injury_change_pct']:+.1f}% na taxa de lesões musculares e "
+        f"{mods['recovery_time_change_pct']:+.1f}% no tempo médio de recuperação."
+    )
+    msg = {
+        "id": mid,
+        "date": state["date"],
+        "read": False,
+        "status": "informativa",
+        "reply_note": None,
+        "sender_type": "dm",
+        "sender_name": mods["chief_name"],
+        "sender_role": f"Chefe do Departamento Médico • REFFIS Plus (Nv. {mods['chief_skill']})",
+        "subject": f"Relatório Mensal do Departamento Médico — {month_label}",
+        "body": body_txt,
+        "dm_report": report,
+        "choices": [],
+    }
+    state.setdefault("messages", []).insert(0, msg)
+    state["messages"] = state["messages"][:35]
+    return report
+
+
+# ---------------------------------------------------------------- Scout Multidisciplinar + Cauda Longa (v7)
 def derive_coach_requests(state: dict) -> list[dict]:
     """O treinador analisa o elenco e define as posições/características que o Scout deve procurar."""
     fb = state["football"]
@@ -841,10 +1034,9 @@ def derive_coach_requests(state: dict) -> list[dict]:
     for s in slots:
         needed_by_pos[s] = needed_by_pos.get(s, 0) + 1
 
-    # Avalia lacuna de cada posição: poucos atletas, média de idade alta ou OVR abaixo de 72
     scores = []
     for pos in ("GOL", "ZAG", "LD", "LE", "VOL", "MEI", "ATA"):
-        ps = sorted([p for p in fb["squad"] if p["pos"] == pos], key=lambda x: x["ovr"], reverse=True)
+        ps = sorted([p for p in fb["squad"] if p["pos"] == pos and not p.get("separated")], key=lambda x: x["ovr"], reverse=True)
         req_n = needed_by_pos.get(pos, 1)
         top_ovr = sum(p["ovr"] for p in ps[:req_n]) / max(1, min(len(ps), req_n)) if ps else 55
         avg_age = sum(p["age"] for p in ps[:req_n]) / max(1, min(len(ps), req_n)) if ps else 30
@@ -870,124 +1062,250 @@ def derive_coach_requests(state: dict) -> list[dict]:
 
 
 def scout_capacity(state: dict) -> int:
-    """Capacidade do Departamento de Scout (0–100): afeta qualidade e precisão do relatório mensal."""
-    fb = state["football"]
-    chief = fb["scout"]["chief"]
-    exec_fut = next((e for e in state["politics"]["executives"] if e["role"] == "futebol"), None)
-    oper_ratio = state["finance"]["budget"].get("Operação do futebol", 96.0) / 96.0
-
-    cap = chief["skill"] * 0.60
-    cap += (exec_fut["skill"] if exec_fut else 52) * 0.22
-    cap += (oper_ratio * 70.0) * 0.18
-    return int(max(25, min(98, round(cap))))
+    """Retorna a Capacidade Efetiva K_scout (0–96) calculada pelo departamento multidisciplinar v7."""
+    return scout_system.compute_scout_metrics(state)["k_scout"]
 
 
 def refresh_monthly_scout_report(state: dict) -> list[dict]:
-    """Atualiza mensalmente a lista de atletas observados pelo Scout com base nos pedidos do treinador."""
+    """Atualiza mensalmente:
+       1. Alvos alinhados ao pedido do treinador (usando curva de Cauda Longa SEM TETO RÍGIDO!);
+       2. Oportunidades de Mercado separadas (fim de contrato, desvalorizados e ótimo custo-benefício).
+    """
     fb = state["football"]
+    sc = scout_system.ensure_scout_v7(state)
     reqs = derive_coach_requests(state)
-    fb["scout"]["coach_requests"] = reqs
-    cap = scout_capacity(state)
+    sc["coach_requests"] = reqs
+    met = scout_system.compute_scout_metrics(state)
+    k_scout = met["k_scout"]
+    plan = sc["club_plan"]
+    has_data_analyst = any(m["role"] == "dados" for m in sc["staff"])
+    has_opp_scout = any(m["specialty"] == "oportunidades" for m in sc["staff"])
 
-    # Probabilidades reais guiadas pela capacidade do Scout
-    n_targets = 8 + (cap // 22)  # 9 a 12 atletas por mês
+    n_targets = 7 + (k_scout // 24)  # 8 a 11 pedidos do treinador
+    n_opps = 3 + (1 if has_opp_scout else 0)
     used_names = {p["name"] for p in fb["squad"]}
-    report = []
     rng = random.Random()
 
-    for i in range(n_targets):
-        req = reqs[i % len(reqs)]
-        pos = req["pos"]
+    def build_target(pos: str, age: int, char_txt: str, prio: str, kind: str) -> dict:
         for _ in range(25):
             name = f"{rng.choice(data.FIRST_NAMES)} {rng.choice(data.LAST_NAMES)}"
             if name not in used_names:
                 used_names.add(name)
                 break
 
-        age = rng.randint(19, 25) if "Sub-26" in req["age_profile"] else rng.randint(22, 30)
+        # Cauda longa sem teto rígido para Potencial e OVR!
+        pot_sample = scout_system.sample_long_tail_rating(k_scout, rng=rng, floor=66)
+        if age <= 22:
+            gap = rng.randint(4, 12)
+            ovr = max(61, min(pot_sample, pot_sample - gap))
+        elif age <= 26:
+            gap = rng.randint(1, 6)
+            ovr = max(63, min(pot_sample, pot_sample - gap))
+        else:
+            ovr = max(64, min(pot_sample, pot_sample - rng.randint(0, 2)))
+        pot = max(ovr, pot_sample)
 
-        # Capacidade do scout altera a distribuição de qualidade (OVR e POT)!
-        # cap=50 -> média ~69.5; cap=85 -> média ~74.5 + chance real de achar joias 78-81
-        mean_ovr = 64.5 + (cap / 100.0) * 11.5
-        ovr = int(max(62, min(82, round(rng.gauss(mean_ovr, 3.2)))))
-        pot_bonus = rng.randint(5, 13) if age <= 23 else rng.randint(0, 4)
-        if cap >= 75 and rng.random() < 0.25:
-            pot_bonus += 3
-        pot = max(ovr, min(88, ovr + pot_bonus))
+        if kind == "oportunidade":
+            free_prob = 0.58 if has_opp_scout else 0.42
+            opp_tag = rng.choice(["Fim de contrato", "Desvalorizado", "Em baixa no clube", "Livre no mercado"])
+            club = "Livre no mercado" if (opp_tag == "Livre no mercado" or rng.random() < free_prob) else rng.choice([c for c in data.MARKET_CLUBS if c != "Livre no mercado"])
+            base_val = max(2.0, round(((max(62, ovr) - 60) ** 1.58) * (1.22 if age <= 24 else 0.78 if age >= 29 else 1.0) / 3.4, 1))
+            fee = 0.0 if club == "Livre no mercado" else round(base_val * rng.uniform(0.55, 0.78), 1)
+            fit_score = min(84, max(44, int(round(56 + (ovr - 68) * 1.3 + rng.randint(-8, 7)))))
+            opp_reason = "Passe livre (sem taxa de transferência)" if fee == 0 else f"{opp_tag} (desconto ~{int((1 - fee / max(0.1, base_val)) * 100)}%)"
+        else:
+            free_prob = 0.10 + (k_scout / 100.0) * 0.14
+            club = "Livre no mercado" if rng.random() < free_prob else rng.choice([c for c in data.MARKET_CLUBS if c != "Livre no mercado"])
+            base_val = max(2.5, round(((max(62, ovr) - 60) ** 1.62) * (1.28 if age <= 24 else 0.78 if age >= 29 else 1.0) / 3.4, 1))
+            bargain = rng.uniform(0.75, 1.04) if k_scout >= 75 else rng.uniform(0.95, 1.24)
+            fee = 0.0 if club == "Livre no mercado" else round(base_val * bargain, 1)
+            fit_score = min(99, max(60, int(round(70 + (ovr - 68) * 1.7 + (met["alignment_score"] - 65) * 0.22 + rng.randint(-5, 6)))))
+            opp_reason = None
 
-        # Chance de achar jogador livre no mercado sobe com scout melhor
-        free_prob = 0.10 + (cap / 100.0) * 0.16
-        club = "Livre no mercado" if rng.random() < free_prob else rng.choice([c for c in data.MARKET_CLUBS if c != "Livre no mercado"])
-        base_val = max(2.5, round(((ovr - 60) ** 1.62) * (1.28 if age <= 24 else 0.78 if age >= 29 else 1.0) / 3.4, 1))
-        # Scout forte negocia/mapeia melhores oportunidades (desconto de valor)
-        bargain = rng.uniform(0.75, 1.05) if cap >= 75 else rng.uniform(0.95, 1.25)
-        fee = 0.0 if club == "Livre no mercado" else round(base_val * bargain, 1)
-        salary = int(max(90, min(1450, (ovr - 59) * 38 + rng.randint(-45, 75))))
-
-        # Margem de erro da avaliação exibida pelo scout (quanto melhor o scout, mais exato)
-        err = max(1, int(round((100 - cap) / 14.0)))
+        salary = int(max(90, min(1850, (ovr - 59) * 39 + rng.randint(-45, 75))))
+        err = max(1, int(round((100 - k_scout) / (18.0 if has_data_analyst else 13.0))))
         ovr_lo = max(55, ovr - rng.randint(0, err))
-        ovr_hi = min(88, ovr + rng.randint(0, err))
-        fit_score = min(99, max(58, int(round(68 + (ovr - 68) * 1.8 + (cap - 60) * 0.25 + rng.randint(-5, 6)))))
+        ovr_hi = min(99, ovr + rng.randint(0, err))
+        is_gem = pot >= 90
 
         pid = fb["next_player_id"]
         fb["next_player_id"] += 1
-        report.append({
-            "id": pid,
-            "name": name,
-            "pos": pos,
-            "age": age,
-            "ovr": ovr,
-            "pot": pot,
+        return {
+            "id": pid, "name": name, "pos": pos, "age": age, "ovr": ovr, "pot": pot,
             "ovr_range": f"{ovr_lo}–{ovr_hi}" if err > 1 else f"{ovr}",
-            "club": club,
-            "fee": fee,
-            "salary": salary,
-            "value": base_val,
-            "characteristic": req["characteristic"],
-            "fit_score": fit_score,
-            "priority": req["priority"],
-        })
+            "club": club, "fee": fee, "salary": salary, "value": base_val,
+            "characteristic": char_txt, "fit_score": fit_score, "priority": prio,
+            "kind": kind, "opportunity_reason": opp_reason, "generational_gem": is_gem,
+        }
+
+    report = []
+    for i in range(n_targets):
+        req = reqs[i % len(reqs)]
+        if plan.get("age_profile") == "sub23_revenda":
+            age = rng.randint(18, 23)
+        elif plan.get("age_profile") == "prontos_experiencia":
+            age = rng.randint(25, 31)
+        else:
+            age = rng.randint(19, 25) if "Sub-26" in req["age_profile"] else rng.randint(22, 30)
+        report.append(build_target(req["pos"], age, req["characteristic"], req["priority"], "pedido_tecnico"))
+
+    opportunities = []
+    all_positions = ["GOL", "ZAG", "LD", "LE", "VOL", "MEI", "ATA"]
+    for _ in range(n_opps):
+        pos = rng.choice(all_positions)
+        age = rng.randint(20, 32)
+        opportunities.append(build_target(pos, age, "Oportunidade de Mercado (custo-benefício)", "Oportunidade", "oportunidade"))
 
     report.sort(key=lambda x: x["fit_score"], reverse=True)
-    fb["scout"]["report"] = report
-    fb["scout"]["last_month"] = state["date"][:7]
+    opportunities.sort(key=lambda x: (x["fee"] == 0, x["ovr"]), reverse=True)
+    sc["report"] = report
+    sc["opportunities"] = opportunities
+    sc["last_month"] = state["date"][:7]
     return report
 
 
+# ---------------------------------------------------------------- Base de Cotia (Prontidão, Assédio e Diretrizes v7)
+def set_youth_directive(state: dict, mode: str) -> tuple[bool, str]:
+    """Diretriz presidencial ao treinador sobre a utilização/exposição dos jovens de Cotia."""
+    if mode not in ("autonomia", "usar_mais", "reduzir_exposicao"):
+        return False, "Diretriz de base inválida."
+    fb = state["football"]
+    coach = fb["coach"]
+    fb["youth_directive"] = mode
+    yt = int(coach.get("youth_trust", 70))
+    adapt = int(coach.get("adaptability", 60))
+
+    if mode == "usar_mais":
+        if yt >= 66 or adapt >= 65:
+            coach["confidence"] = min(100, int(coach.get("confidence", 72)) + 2)
+            msg = (
+                f"Diretriz 'Utilizar mais a base' acatada por {coach['name']} (Confiança Base {yt}): "
+                "o treinador acelerará promoções de Cotia e dará mais minutos aos jovens para proteger ativos."
+            )
+        else:
+            coach["confidence"] = max(20, int(coach.get("confidence", 72)) - 6)
+            msg = (
+                f"Atrito interno: {coach['name']} (perfil mais conservador com jovens, Base {yt}) "
+                "aceitou a cobrança a contragosto (-6 Relação com Técnico), mas aumentará a atenção a Cotia."
+            )
+    elif mode == "reduzir_exposicao":
+        if yt >= 78:
+            coach["confidence"] = max(25, int(coach.get("confidence", 72)) - 4)
+            msg = (
+                f"Diretriz 'Reduzir exposição da base' aplicada: {coach['name']} prefere lançar garotos, "
+                "mas segurará promessas ainda verdes em jogos de alta pressão (-4 Relação com Técnico)."
+            )
+        else:
+            coach["confidence"] = min(100, int(coach.get("confidence", 72)) + 3)
+            msg = (
+                f"Diretriz 'Reduzir exposição da base' elogiada por {coach['name']}: "
+                "garotos verdes serão preservados de jogos de pressão extrema."
+            )
+    else:
+        msg = f"Diretriz redefinida para 'Autonomia da Comissão': {coach['name']} decide livremente o ritmo de Cotia."
+
+    state.setdefault("communication_flags", {})["youth_directive"] = mode
+    return True, msg
+
+
+def renew_cotia_contract(state: dict, youth_id: int) -> tuple[bool, str]:
+    """Tenta renovar o contrato de uma promessa de Cotia antes de perdê-la de graça."""
+    fb = state["football"]
+    y = next((x for x in fb.get("cotia_academy", []) if x["id"] == youth_id), None)
+    if not y:
+        return False, "Atleta da base não encontrado."
+    if y.get("refusing_renewal"):
+        return False, (
+            f"O staff de {y['name']} RECUSOU renovar! Ele está pronto ({y['readiness']}%) há "
+            f"{y.get('months_ready_waiting', 1)} mês(es), recebe assédio de {', '.join(y.get('harassment_clubs', [])[:2]) or 'clubes externos'} "
+            "e exige perspectiva real no profissional (cobre o treinador para utilizar mais a base!)."
+        )
+    y["contract_end"] = max(y.get("contract_end", state["season"] + 1), state["season"] + 4)
+    y["satisfaction"] = min(96, int(y.get("satisfaction", 75)) + 8)
+    y["harassment_clubs"] = []
+    return True, f"Contrato de {y['name']} renovado até {y['contract_end']} (+8 satisfação na base)!"
+
+
 def update_cotia_monthly(state: dict) -> list[str]:
-    """Atualiza evolução da Base de Cotia; o TREINADOR decide autonomamente quem sobe ao profissional."""
+    """Atualiza Cotia com cauda longa (CFA Cotia + Orçamento), diretriz do técnico e ciclo de insatisfação/assédio."""
     fb = state["football"]
     eff = finance.budget_area_effects(state)
+    infra_eff = infrastructure.compute_infrastructure_effects(state)
     coach = fb["coach"]
     base_exec = next((e for e in state["politics"]["executives"] if e["role"] == "base"), None)
     exec_b = ((base_exec["skill"] - 65) * 0.15) if base_exec else -1.0
     youth_trust = coach.get("youth_trust", 65)
+    directive = fb.get("youth_directive", "autonomia")
+    k_cotia = max(68.0, min(95.0, 76.0 + eff["cotia_ovr_bonus"] * 1.4 + infra_eff["cotia_k_bonus"]))
     notes = []
 
+    # Ajuste do limiar de promoção pela diretriz presidencial
+    dir_shift = -7 if directive == "usar_mais" else (+7 if directive == "reduzir_exposicao" else 0)
+    threshold = max(80, min(99, 96 - int((youth_trust - 50) * 0.22) + dir_shift))
+    max_prom = 2 if directive == "usar_mais" else 1
+
     promoted = []
+    lost_free = []
     for y in fb["cotia_academy"]:
-        # Prontidão evolui conforme verba de Cotia e Diretor de Base (~2-3 promoções/ano)
-        step = max(1, int(round(3.5 + eff["cotia_ovr_bonus"] * 0.7 + exec_b * 0.5 + random.randint(0, 3))))
+        y.setdefault("contract_end", state["season"] + 2)
+        y.setdefault("months_ready_waiting", 0)
+        y.setdefault("satisfaction", 78)
+        y.setdefault("harassment_clubs", [])
+        y.setdefault("refusing_renewal", False)
+
+        step = max(1, int(round(3.5 + eff["cotia_ovr_bonus"] * 0.65 + infra_eff["cotia_readiness_bonus"] + exec_b * 0.5 + random.randint(0, 3))))
         y["readiness"] = min(100, y["readiness"] + step)
         if random.random() < (0.18 + max(0, eff["cotia_ovr_bonus"]) * 0.03):
             y["ovr"] = min(y["pot"] - 4, y["ovr"] + 1)
 
-        # Decisão automática da comissão técnica (presidente não interfere!)
-        threshold = 97 - int((youth_trust - 50) * 0.22)
-        if y["readiness"] >= threshold and len(promoted) < 1 and len(fb["squad"]) < 40:
+        if y["readiness"] >= threshold and len(promoted) < max_prom and len(fb["squad"]) < 42:
             promoted.append(y)
+            continue
+
+        # Ciclo de insatisfação quando já está pronto (>= 84%) e NÃO sobe!
+        if y["readiness"] >= 84:
+            y["months_ready_waiting"] = int(y["months_ready_waiting"]) + 1
+            sat_drop = 12 if directive == "reduzir_exposicao" else 8
+            y["satisfaction"] = max(15, int(y["satisfaction"]) - sat_drop)
+            if y["months_ready_waiting"] >= 2 and not y["harassment_clubs"]:
+                suitors = random.sample(data.FOREIGN_BUYERS, k=2)
+                y["harassment_clubs"] = suitors
+                notes.append(
+                    f"ASSÉDIO EM COTIA: {y['name']} ({y['pos']}, prontidão {y['readiness']}%) está insatisfeito sem subir e "
+                    f"recebe sondagens de {suitors[0]} e {suitors[1]}!"
+                )
+            if y["months_ready_waiting"] >= 3 or y["satisfaction"] <= 42:
+                y["refusing_renewal"] = True
+            # Se contrato venceu ou vence neste ano e está recusando renovar -> sai DE GRAÇA!
+            if y["refusing_renewal"] and y["contract_end"] <= state["season"] and random.random() < 0.38:
+                lost_free.append(y)
+        else:
+            y["satisfaction"] = min(92, int(y["satisfaction"]) + 1)
+
+    for y in lost_free:
+        fb["cotia_academy"] = [x for x in fb["cotia_academy"] if x["id"] != y["id"]]
+        dest = (y.get("harassment_clubs") or ["clube europeu"])[0]
+        notes.append(
+            f"PERDA PATRIMONIAL EM COTIA: {y['name']} ({y['pos']}, POT {y['pot']}) recusou renovar por falta de espaço "
+            f"no profissional e assinou pré-contrato DE GRAÇA com {dest}!"
+        )
+        state["metrics"]["torcida"] = max(5, state["metrics"]["torcida"] - 3)
+        new_y, nid = _generate_cotia_academy(fb["next_player_id"], count=1, k_cotia=k_cotia, season=state["season"], rng=random.Random())
+        fb["next_player_id"] = nid
+        new_y[0]["readiness"] = random.randint(20, 45)
+        fb["cotia_academy"].append(new_y[0])
 
     for y in promoted:
         fb["cotia_academy"] = [x for x in fb["cotia_academy"] if x["id"] != y["id"]]
         new_p = {
             "id": y["id"], "name": y["name"], "pos": y["pos"], "age": y["age"],
-            "ovr": max(59, min(72, y["ovr"] + max(0, eff["cotia_ovr_bonus"] // 2))),
-            "pot": max(74, min(91, y["pot"] + max(0, eff["cotia_ovr_bonus"] // 2))),
-            "salary": 30, "contract_end": state["season"] + 4,
-            "value": round(max(3.0, (y["pot"] - 65) * 0.5), 1),
+            "ovr": max(59, min(76, y["ovr"] + max(0, eff["cotia_ovr_bonus"] // 2))),
+            "pot": max(74, min(99, y["pot"] + max(0, eff["cotia_ovr_bonus"] // 2))),
+            "salary": 35, "contract_end": state["season"] + 4,
+            "value": round(max(3.5, (y["pot"] - 65) * 0.55), 1),
             "acquisition_cost": 0.0, "book_value": 0.0, "monthly_amort": 0.0,
-            "fitness": 95, "morale": 84, "injured": 0, "goals": 0, "assists": 0, "apps": 0, "cotia": True,
+            "fitness": 95, "morale": 86, "injured": 0, "goals": 0, "assists": 0, "apps": 0, "cotia": True,
+            "transfer_listed": False, "loan_listed": False, "separated": False, "unhappy_reason": None,
         }
         fb["squad"].append(new_p)
         fb["cotia_promoted_log"].insert(0, {
@@ -996,17 +1314,283 @@ def update_cotia_monthly(state: dict) -> list[str]:
         })
         fb["cotia_promoted_log"] = fb["cotia_promoted_log"][:20]
         notes.append(
-            f"Base de Cotia: o técnico {coach['name']} promoveu {new_p['name']} ({new_p['pos']}, {new_p['age']}a, "
-            f"OVR {new_p['ovr']}/POT {new_p['pot']}) ao elenco profissional!"
+            f"Base de Cotia: {coach['name']} promoveu {new_p['name']} ({new_p['pos']}, {new_p['age']}a, "
+            f"OVR {new_p['ovr']}/POT {new_p['pot']}) ao profissional!"
         )
-        # Repõe vaga na academia Sub-20 com nova promessa captada
-        new_y, nid = _generate_cotia_academy(fb["next_player_id"], count=1)
+        new_y, nid = _generate_cotia_academy(fb["next_player_id"], count=1, k_cotia=k_cotia, season=state["season"], rng=random.Random())
         fb["next_player_id"] = nid
-        new_y[0]["pot"] = max(70, min(91, new_y[0]["pot"] + eff["cotia_ovr_bonus"]))
-        new_y[0]["readiness"] = random.randint(20, 48)
+        new_y[0]["readiness"] = random.randint(20, 46)
         fb["cotia_academy"].append(new_y[0])
 
+    # Também monitora jovens promovidos recentemente sem minutos no profissional
+    if fb.get("season_matches_played", 0) >= 6:
+        for p in fb["squad"]:
+            if p.get("cotia") and p["age"] <= 21 and p.get("apps", 0) == 0 and not p.get("separated"):
+                p["morale"] = max(25, p["morale"] - 4)
+                p["unhappy_reason"] = "Sem minutos após subir de Cotia"
+
     return notes
+
+
+# ---------------------------------------------------------------- Gestão Ativa de Elenco (Saídas, Rescisões e Disciplina v7)
+def _player_remaining_contract_cost(state: dict, p: dict) -> float:
+    """Calcula custo restante do contrato em R$ milhões (salários + encargos até o fim do vínculo)."""
+    rem_years = max(1, int(p.get("contract_end", state["season"])) - state["season"] + 1)
+    cur_month = int(state["date"].split("-")[1])
+    rem_months = max(3, (rem_years - 1) * 12 + (13 - cur_month))
+    monthly_m = (p["salary"] / 1000.0) * 1.22
+    return round(min(45.0, max(0.8, monthly_m * rem_months)), 2)
+
+
+def toggle_player_flag(state: dict, player_id: int, flag: str) -> tuple[bool, str]:
+    """Alterna Lista de Transferências, Lista de Empréstimo ou Afastamento Disciplinar."""
+    fb = state["football"]
+    p = next((x for x in fb["squad"] if x["id"] == player_id), None)
+    if not p:
+        return False, "Atleta não encontrado no elenco."
+
+    if flag == "transfer_listed":
+        p["transfer_listed"] = not bool(p.get("transfer_listed"))
+        if p["transfer_listed"]:
+            p["loan_listed"] = False
+            p["morale"] = max(20, p["morale"] - 6)
+            p["unhappy_reason"] = "Colocado na lista de transferências"
+            return True, f"{p['name']} adicionado à Lista de Transferências (maior frequência de propostas; -6 moral do atleta)."
+        p["unhappy_reason"] = None
+        return True, f"{p['name']} removido da Lista de Transferências."
+
+    if flag == "loan_listed":
+        p["loan_listed"] = not bool(p.get("loan_listed"))
+        if p["loan_listed"]:
+            p["transfer_listed"] = False
+            p["morale"] = max(25, p["morale"] - 3)
+            return True, f"{p['name']} disponibilizado para Empréstimo (clubes interessados cobrirão parte relevante do salário)."
+        return True, f"{p['name']} removido da Lista de Empréstimo."
+
+    if flag == "separated":
+        p["separated"] = not bool(p.get("separated"))
+        if p["separated"]:
+            was_trouble = p["morale"] < 50 or bool(p.get("unhappy_reason"))
+            p["morale"] = max(12, p["morale"] - 14)
+            p["value"] = max(0.5, round(p["value"] * 0.88, 1))
+            if was_trouble:
+                for other in fb["squad"]:
+                    if other["id"] != p["id"] and not other.get("separated"):
+                        other["morale"] = min(98, other["morale"] + 3)
+                return True, (
+                    f"Afastamento disciplinar: {p['name']} passou a treinar em separado. "
+                    "O vestiário principal aliviou o atrito (+3 moral dos demais; valor de mercado -12%)."
+                )
+            if p["ovr"] >= 73:
+                state["metrics"]["torcida"] = max(5, state["metrics"]["torcida"] - 3)
+                for other in fb["squad"]:
+                    if other["id"] != p["id"]:
+                        other["morale"] = max(18, other["morale"] - 2)
+                return True, (
+                    f"{p['name']} (titular/referência) foi afastado para treinar em separado! "
+                    "A imprensa repercute mal o episódio (-3 Torcida, -2 Moral elenco, -12% valor)."
+                )
+            return True, f"{p['name']} afastado para treinar em separado (fora dos planos da comissão técnica)."
+        p["morale"] = min(85, p["morale"] + 8)
+        return True, f"{p['name']} reintegrado ao elenco principal!"
+
+    return False, "Flag disciplinar/mercado inválida."
+
+
+def terminate_player_unilateral(state: dict, player_id: int) -> tuple[bool, str]:
+    """Rescisão unilateral imediata mediante pagamento integral da multa/salários restantes."""
+    fb = state["football"]
+    fin = state["finance"]
+    if len(fb["squad"]) <= 18:
+        return False, "Elenco no limite mínimo de 18 atletas — não é possível rescindir sem reposição."
+    p = next((x for x in fb["squad"] if x["id"] == player_id), None)
+    if not p:
+        return False, "Atleta não encontrado."
+
+    multa = _player_remaining_contract_cost(state, p)
+    if fin["cash"] < multa:
+        return False, f"Caixa insuficiente para rescisão unilateral à vista (multa integral: R$ {multa:.1f} mi; tente Rescisão Amigável)."
+
+    bv = round(float(p.get("book_value", 0.0)), 2)
+    fin["cash"] = round(fin["cash"] - multa, 2)
+    fin["cf_ytd"]["saidas_operacional"] = round(fin["cf_ytd"]["saidas_operacional"] + multa, 2)
+    fin["dre_ytd"]["operacao_futebol"] = round(fin["dre_ytd"]["operacao_futebol"] + multa, 2)
+    if bv > 0:
+        fin["dre_ytd"]["venda_atletas_custo_contabil"] = round(fin["dre_ytd"]["venda_atletas_custo_contabil"] + bv, 2)
+        fin["dre_ytd"]["venda_atletas_lucro"] = round(fin["dre_ytd"]["venda_atletas_lucro"] - bv, 2)
+    fin["ytd_exp"]["Operação do futebol"] = round(fin["ytd_exp"].get("Operação do futebol", 0.0) + multa, 2)
+
+    fb["squad"] = [x for x in fb["squad"] if x["id"] != player_id]
+    fb["incoming_offers"] = [o for o in fb.get("incoming_offers", []) if o["player_id"] != player_id]
+    return True, (
+        f"Rescisão unilateral concluída com {p['name']}: paga multa integral de R$ {multa:.1f} mi "
+        f"(economia mensal de R$ {p['salary']}k na folha" + (f" • baixa intangível R$ {bv:.1f} mi" if bv > 0 else "") + ")."
+    )
+
+
+def start_friendly_termination(state: dict, player_id: int) -> tuple[bool, str]:
+    """Abre proposta de rescisão amigável (distrato com desconto + parcelamento)."""
+    fb = state["football"]
+    if len(fb["squad"]) <= 18:
+        return False, "Elenco no limite mínimo de 18 atletas."
+    p = next((x for x in fb["squad"] if x["id"] == player_id), None)
+    if not p:
+        return False, "Atleta não encontrado."
+
+    full_cost = _player_remaining_contract_cost(state, p)
+    jur = next((e for e in state["politics"]["executives"] if e["role"] == "juridico"), None)
+    fut = next((e for e in state["politics"]["executives"] if e["role"] == "futebol"), None)
+    neg_skill = ((jur["skill"] if jur else 58) + (fut["skill"] if fut else 58)) / 2.0
+
+    # Atletas afastados, sem moral ou veteranos aceitam descontos maiores no distrato!
+    willingness = 0.55
+    if p.get("separated"):
+        willingness += 0.25
+    if p["morale"] < 55:
+        willingness += 0.12
+    if p["age"] >= 32:
+        willingness += 0.08
+    discount_pct = round(min(0.52, max(0.20, 0.24 + (neg_skill - 60) * 0.005 + (0.14 if p.get("separated") else 0.0))), 2)
+    agreed_total = round(full_cost * (1.0 - discount_pct), 2)
+    upfront = round(agreed_total * 0.30, 2)
+    months = 10
+    monthly = round((agreed_total - upfront) / months, 2)
+
+    fb["friendly_termination"] = {
+        "player_id": p["id"],
+        "player_name": p["name"],
+        "pos": p["pos"],
+        "age": p["age"],
+        "salary": p["salary"],
+        "full_cost": full_cost,
+        "discount_pct": int(round(discount_pct * 100)),
+        "agreed_total": agreed_total,
+        "upfront": upfront,
+        "months": months,
+        "monthly": monthly,
+        "accept_prob": int(round(min(94, max(45, willingness * 100)))),
+    }
+    return True, f"Minuta de distrato amigável aberta para {p['name']}: R$ {agreed_total:.1f} mi ({int(discount_pct * 100)}% de desconto, entrada R$ {upfront:.1f} mi + {months}x R$ {monthly:.2f} mi)."
+
+
+def confirm_friendly_termination(state: dict, confirm: bool) -> tuple[bool, str]:
+    fb = state["football"]
+    fin = state["finance"]
+    ft = fb.get("friendly_termination")
+    fb["friendly_termination"] = None
+    if not ft or not confirm:
+        return True, "Negociação de distrato encerrada."
+
+    p = next((x for x in fb["squad"] if x["id"] == ft["player_id"]), None)
+    if not p:
+        return False, "Atleta não encontrado."
+    if fin["cash"] < ft["upfront"]:
+        return False, f"Caixa insuficiente para entrada do distrato (R$ {ft['upfront']:.1f} mi)."
+
+    if random.uniform(0, 100) > ft["accept_prob"]:
+        p["morale"] = max(15, p["morale"] - 5)
+        return False, f"Staff de {p['name']} recusou os termos do distrato amigável e exigiu pagamento integral."
+
+    bv = round(float(p.get("book_value", 0.0)), 2)
+    fin["cash"] = round(fin["cash"] - ft["upfront"], 2)
+    fin["cf_ytd"]["saidas_operacional"] = round(fin["cf_ytd"]["saidas_operacional"] + ft["upfront"], 2)
+    fin["dre_ytd"]["operacao_futebol"] = round(fin["dre_ytd"]["operacao_futebol"] + ft["agreed_total"], 2)
+    if bv > 0:
+        fin["dre_ytd"]["venda_atletas_custo_contabil"] = round(fin["dre_ytd"]["venda_atletas_custo_contabil"] + bv, 2)
+        fin["dre_ytd"]["venda_atletas_lucro"] = round(fin["dre_ytd"]["venda_atletas_lucro"] - bv, 2)
+    pid = fin.get("next_payable_id", 1)
+    fin["next_payable_id"] = pid + 1
+    fin["payables"].append({
+        "id": pid,
+        "desc": f"Distrato amigável — {p['name']}",
+        "kind": "comissao",
+        "monthly": ft["monthly"],
+        "months": ft["months"],
+    })
+    fb["squad"] = [x for x in fb["squad"] if x["id"] != p["id"]]
+    fb["incoming_offers"] = [o for o in fb.get("incoming_offers", []) if o["player_id"] != p["id"]]
+    return True, (
+        f"Rescisão amigável assinada com {p['name']}! Desconto de {ft['discount_pct']}%: "
+        f"R$ {ft['upfront']:.1f} mi à vista + {ft['months']}x R$ {ft['monthly']:.2f} mi (economia de R$ {p['salary']}k/mês na folha)."
+    )
+
+
+# ---------------------------------------------------------------- Ficha Detalhada de Qualquer Clube (Hiperconectividade FM)
+def get_club_profile(state: dict, club_name: str) -> dict:
+    """Monta dossiê completo de qualquer clube (SPFC ou adversário de Séries A/B/C/D/Paulistão/Continental)."""
+    fb = state["football"]
+    comps = fb["competitions"]
+
+    def find_table_standing(tbl_dict: dict) -> dict | None:
+        if not tbl_dict or club_name not in tbl_dict:
+            return None
+        ordered = sort_table(tbl_dict)
+        for idx, row in enumerate(ordered, start=1):
+            if row["team"] == club_name:
+                return {"pos": idx, "total": len(ordered), **row}
+        return None
+
+    standings = []
+    division = "Internacional / Regional"
+    for comp_key, label in (("brasileirao", "Brasileirão Série A"), ("serie_b", "Brasileirão Série B"), ("serie_c", "Brasileirão Série C")):
+        st = find_table_standing((comps.get(comp_key) or {}).get("table", {}))
+        if st:
+            division = label
+            standings.append({"comp": comp_key, "label": label, **st})
+    sd = comps.get("serie_d") or {}
+    for gname, gtbl in sd.get("groups", {}).items():
+        st = find_table_standing(gtbl)
+        if st:
+            division = f"Brasileirão Série D ({gname})"
+            standings.append({"comp": "serie_d", "label": f"Série D — {gname}", **st})
+    pau_st = find_table_standing((comps.get("paulistao") or {}).get("table", {}))
+    if pau_st:
+        standings.append({"comp": "paulistao", "label": "Paulistão", **pau_st})
+
+    if club_name == "São Paulo":
+        top_sq = sorted(fb["squad"], key=lambda x: x["ovr"], reverse=True)
+        avg_ovr = round(sum(p["ovr"] for p in top_sq[:11]) / max(1, min(11, len(top_sq))), 1)
+        ilc = finance.compute_ilc(state["finance"])
+        return {
+            "name": "São Paulo",
+            "is_spfc": True,
+            "division": division,
+            "overall": avg_ovr,
+            "coach_name": fb["coach"]["name"],
+            "coach_tatica": fb["coach"]["tatica"],
+            "style_label": TACTICS_STYLE.get(fb["coach"]["preferred_style"], TACTICS_STYLE["equilibrado"])["label"],
+            "financial_health": int(min(98, max(20, round(ilc["ilc"] * 90)))),
+            "salary_delay_months": state["finance"]["salary_delay_months"],
+            "fitness": round(sum(p["fitness"] for p in top_sq[:11]) / max(1, min(11, len(top_sq))), 1),
+            "morale": round(sum(p["morale"] for p in top_sq[:11]) / max(1, min(11, len(top_sq))), 1),
+            "standings": standings,
+            "recent_results": [
+                {"date": h["date"], "opp": h["opp"], "score": h["score"], "res": h["res"], "match_id": h.get("match_id")}
+                for h in fb.get("history", [])[:6]
+            ],
+            "key_players": [
+                {"name": p["name"], "pos": p["pos"], "ovr": p["ovr"], "age": p["age"]}
+                for p in top_sq[:5]
+            ],
+        }
+
+    club = get_opponent_club(state, club_name)
+    return {
+        "name": club["name"],
+        "is_spfc": False,
+        "division": division,
+        "overall": round(float(club["overall"]), 1),
+        "coach_name": club["coach_name"],
+        "coach_tatica": club["coach_tatica"],
+        "style_label": TACTICS_STYLE.get(club["style"], TACTICS_STYLE["equilibrado"])["label"],
+        "financial_health": club["financial_health"],
+        "salary_delay_months": club["salary_delay_months"],
+        "fitness": round(float(club["fitness"]), 1),
+        "morale": round(float(club["morale"]), 1),
+        "standings": standings,
+        "recent_results": club.get("recent_results", [])[:6],
+        "key_players": club.get("key_players", []),
+    }
 
 
 # ---------------------------------------------------------------- Escalação & Plano Tático do Treinador
@@ -1024,9 +1608,12 @@ def coach_pick_lineup(
     coach: dict,
     rotate_ids: set[int] | None = None,
     rotation_bias: float = 0.0,
+    youth_directive: str = "autonomia",
+    is_minor_match: bool = False,
 ) -> tuple[list[dict], list[dict]]:
     slots = data.FORMATIONS.get(formation, data.FORMATIONS["4-3-3"])
-    available = [p for p in squad if p["injured"] == 0]
+    available = [p for p in squad if p["injured"] == 0 and not p.get("separated")]
+    non_sep = [p for p in squad if not p.get("separated")] or squad
     picked, slot_details, used = [], [], set()
     rot_weight = 0.25 + (coach.get("gestao_elenco", 70) / 100.0) * 0.25
     rot_set = rotate_ids or set()
@@ -1042,11 +1629,17 @@ def coach_pick_lineup(
         rest_pen = 0.0
         if rotation_bias > 0.0 and p["id"] in rot_set:
             rest_pen = rotation_bias * (0.30 if slot == "GOL" else 1.0)
-        val = (p["ovr"] + pos_pen) * (1.0 - rot_weight + rot_weight * fit) + (p["morale"] - 60) * 0.06 - rest_pen
+        youth_adj = 0.0
+        if p.get("cotia") and p["age"] <= 21:
+            if youth_directive == "usar_mais":
+                youth_adj = 4.2 if is_minor_match else 2.2
+            elif youth_directive == "reduzir_exposicao":
+                youth_adj = -3.8 if not is_minor_match else -1.5
+        val = (p["ovr"] + pos_pen) * (1.0 - rot_weight + rot_weight * fit) + (p["morale"] - 60) * 0.06 - rest_pen + youth_adj
         return val, suit
 
     for idx, slot in enumerate(slots):
-        cands = [p for p in available if p["id"] not in used] or [p for p in squad if p["id"] not in used]
+        cands = [p for p in available if p["id"] not in used] or [p for p in non_sep if p["id"] not in used]
         if not cands:
             break
         best = max(cands, key=lambda p: score(p, slot)[0])
@@ -1082,6 +1675,7 @@ def decide_coach_match_plan(state: dict, fixture: dict | None) -> dict:
     mentality = coach["preferred_mentality"]
     note = "Mantém a filosofia-base da comissão técnica."
     adapted = False
+    y_dir = fb.get("youth_directive", "autonomia")
 
     match_date = (fixture.get("date") if fixture else None) or state.get("date")
     days_since = _days_since_last_match(fb.get("last_match_date"), match_date)
@@ -1107,7 +1701,7 @@ def decide_coach_match_plan(state: dict, fixture: dict | None) -> dict:
         opp_str = opp_club["overall"]
         home = fixture["home"]
         opp_style = opp_club["style"]
-        base_lineup, _ = coach_pick_lineup(fb["squad"], formation, coach, rotate_ids=last_ids, rotation_bias=rotation_bias)
+        base_lineup, _ = coach_pick_lineup(fb["squad"], formation, coach, rotate_ids=last_ids, rotation_bias=rotation_bias, youth_directive=y_dir, is_minor_match=is_minor)
         avg_ovr = sum(p["ovr"] for p in base_lineup) / max(1, len(base_lineup))
         avg_fit = sum(p["fitness"] for p in base_lineup) / max(1, len(base_lineup))
         diff = avg_ovr - opp_str + (3.0 if home else -3.0)
@@ -1152,10 +1746,10 @@ def decide_coach_match_plan(state: dict, fixture: dict | None) -> dict:
             )
 
         if adapt >= 62:
-            _, cur_slots = coach_pick_lineup(fb["squad"], formation, coach, rotate_ids=last_ids, rotation_bias=rotation_bias)
+            _, cur_slots = coach_pick_lineup(fb["squad"], formation, coach, rotate_ids=last_ids, rotation_bias=rotation_bias, youth_directive=y_dir, is_minor_match=is_minor)
             cur_suit = sum(s["suitability"] for s in cur_slots) / max(1, len(cur_slots))
             for alt_f in coach.get("secondary_formations", []):
-                _, alt_slots = coach_pick_lineup(fb["squad"], alt_f, coach, rotate_ids=last_ids, rotation_bias=rotation_bias)
+                _, alt_slots = coach_pick_lineup(fb["squad"], alt_f, coach, rotate_ids=last_ids, rotation_bias=rotation_bias, youth_directive=y_dir, is_minor_match=is_minor)
                 alt_suit = sum(s["suitability"] for s in alt_slots) / max(1, len(alt_slots))
                 if alt_suit > cur_suit + 4.5:
                     formation = alt_f
@@ -1165,7 +1759,7 @@ def decide_coach_match_plan(state: dict, fixture: dict | None) -> dict:
     else:
         opp_style = "equilibrado"
 
-    lineup, slot_details = coach_pick_lineup(fb["squad"], formation, coach, rotate_ids=last_ids, rotation_bias=rotation_bias)
+    lineup, slot_details = coach_pick_lineup(fb["squad"], formation, coach, rotate_ids=last_ids, rotation_bias=rotation_bias, youth_directive=y_dir, is_minor_match=is_minor)
     cur_ids = {p["id"] for p in lineup}
     repeated = len(cur_ids & last_ids) if last_ids else 0
     rotated_cnt = max(0, len(lineup) - repeated) if last_ids else 0
@@ -1188,10 +1782,11 @@ def decide_coach_match_plan(state: dict, fixture: dict | None) -> dict:
 
 
 def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
-    """Modelo Probabilístico Log-Linear v6 (α=0,030 + Matriz Dixon-Coles 9x9 + Pré-temporada + Fadiga)."""
+    """Modelo Probabilístico Log-Linear v7 (α=0,030 + Dixon-Coles 9x9 + CT Barra Funda + Pré-temporada + Fadiga)."""
     fb = state["football"]
     coach = fb["coach"]
     eff = finance.budget_area_effects(state)
+    infra_eff = infrastructure.compute_infrastructure_effects(state)
     plan = decide_coach_match_plan(state, fixture)
     lineup, slots = plan["lineup"], plan["slots"]
 
@@ -1216,7 +1811,6 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
     avg_fit = sum(fit_vals) / max(1, len(fit_vals))
     avg_mor = sum(mor_vals) / max(1, len(mor_vals))
 
-    # T_sp in [0, 100]: qualidade do técnico + encaixe tático + diretor de futebol + confiança do técnico
     style_info = TACTICS_STYLE[plan["style"]]
     matchup = STYLE_MATCHUP.get((plan["style"], plan["opp_style"]), 0.0)
     routine_bonus = 2.0 if (plan["adapted"] or coach["adaptability"] < 42) else 0.0
@@ -1225,24 +1819,20 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
     exec_skill = exec_fut["skill"] if exec_fut else 52
     t_sp = _clamp(
         0.68 * coach["tatica"] + 0.18 * coach["motivacao"] + 0.14 * exec_skill
-        + matchup * 3.0 + routine_bonus + coach_conf_shift,
+        + matchup * 3.0 + routine_bonus + coach_conf_shift + infra_eff["ct_tactical_bonus"],
         0.0, 100.0,
     )
 
-    # P_sp in [0, 100]: adequação posicional do 11 escalado
     p_sp = _clamp(avg_suit, 0.0, 100.0)
 
-    # F_sp in [0, 100]: preparo físico + moral + sequência + CT/DM (-4 se crise de liquidez)
     streak_idx = _clamp(50.0 + fb["streak"] * 8.0, 0.0, 100.0)
     dm_idx = _clamp(50.0 + eff["oper_field_mod"] * 8.0, 0.0, 100.0)
     ilc_stress = -4.0 if finance.compute_ilc(state["finance"])["crisis"] else 0.0
     f_sp = _clamp(0.50 * avg_fit + 0.35 * avg_mor + 0.10 * streak_idx + 0.05 * dm_idx + ilc_stress, 0.0, 100.0)
 
-    # D_sp in [0, 1]: índice de atraso salarial (Π_fin = 6.0 * D_sp)
     d_sp = salary_delay_index(state["finance"]["salary_delay_months"], eff["payroll_shortfall_pct"])
     sp_m = compute_effective_strength(base_ovr, t_sp, p_sp, f_sp, d_sp)
 
-    # v6: Ritmo de Pré-Temporada (Jan/Fev, jogos 1..6) + Fadiga de Sequência (<= 3 dias sem rotação)
     match_date = (fixture.get("date") if fixture else None) or state.get("date")
     pre_pen = preseason_rhythm_penalty(True, int(fb.get("season_matches_played", 0)), match_date)
     seq_pen = sequence_fatigue_penalty(plan["days_since_match"], plan["repeated_starters"])
@@ -1263,7 +1853,7 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
     )
     factors = [
         {"label": "Overall Técnico Base (O)", "value": round(sp_m["O"], 2), "detail": "Média técnica do 11 titular (fator dominante)"},
-        {"label": "Treinador & Encaixe Tático (T)", "value": sp_m["mod_t"], "detail": f"Índice T={sp_m['T']:.0f}/100 • {plan['style_label']} vs {plan['opp_style_label']} (máx. ±4,0)"},
+        {"label": "Treinador & Encaixe Tático (T)", "value": sp_m["mod_t"], "detail": f"Índice T={sp_m['T']:.0f}/100 • {plan['style_label']} vs {plan['opp_style_label']} • CT {infra_eff['ct_tactical_bonus']:+.1f} (máx. ±4,0)"},
         {"label": "Adequação Posicional (P)", "value": sp_m["mod_p"], "detail": f"Índice P={sp_m['P']:.0f}/100 (máx. ±3,0)"},
         {"label": "Físico & Dinâmica (F)", "value": sp_m["mod_f"], "detail": f"Índice F={sp_m['F']:.0f}/100 • Fís {avg_fit:.0f}% • Moral {avg_mor:.0f}% (máx. ±3,0)"},
         {"label": "Penalidade Salarial (Π_fin)", "value": round(-sp_m["pi_fin"], 2), "detail": f"Índice D={sp_m['D']:.2f} • Atraso {state['finance']['salary_delay_months']}m • Bloq. {eff['payroll_shortfall_pct']:.0f}%"},
@@ -1336,16 +1926,17 @@ def get_all_season_fixtures(state: dict) -> list[dict]:
     comps = state["football"]["competitions"]
     items = []
 
-    # Paulistão Fase 1
+    # Paulistão Fase 1 (8 rodadas — 4 potes)
     p = comps["paulistao"]
+    pau_tot = int(p.get("total_rounds", len(p["schedule"])))
     for fx in p["schedule"]:
         items.append({
             "date": fx["date"], "comp": "paulistao", "tag": "PAU",
-            "comp_name": f"Paulistão — R{fx['round']}/12", "opp": fx["opp"],
+            "comp_name": f"Paulistão — R{fx['round']}/{pau_tot}", "opp": fx["opp"],
             "opp_str": fx["opp_str"], "home": fx["home"], "knockout": False,
             "played": fx["played"], "score": fx.get("score"), "round": fx["round"],
+            "match_id": fx.get("match_id"),
         })
-    # Paulistão Mata-mata (se o SPFC estiver nas chaves geradas ou previsto se ainda vivo)
     pau_ko_names = ["Quartas de Final", "Semifinal", "Final"]
     for idx, st_name in enumerate(pau_ko_names):
         matches = p["bracket"].get(st_name, [])
@@ -1357,7 +1948,7 @@ def get_all_season_fixtures(state: dict) -> list[dict]:
                 "comp_name": f"Paulistão — {st_name}", "opp": opp,
                 "opp_str": _team_strength(opp), "home": sp_m["home"] == "São Paulo",
                 "knockout": True, "played": sp_m["played"], "score": sp_m.get("score"),
-                "ko_stage": st_name, "ko_idx": idx,
+                "ko_stage": st_name, "ko_idx": idx, "match_id": sp_m.get("match_id"),
             })
 
     # Brasileirão 38 rodadas
@@ -1368,6 +1959,7 @@ def get_all_season_fixtures(state: dict) -> list[dict]:
             "comp_name": f"Brasileirão — R{fx['round']}/38", "opp": fx["opp"],
             "opp_str": fx["opp_str"], "home": fx["home"], "knockout": False,
             "played": fx["played"], "score": fx.get("score"), "round": fx["round"],
+            "match_id": fx.get("match_id"),
         })
 
     # Copa do Brasil
@@ -1381,7 +1973,8 @@ def get_all_season_fixtures(state: dict) -> list[dict]:
                 "date": cdb["dates"][idx], "comp": "copa_brasil", "tag": "CDB",
                 "comp_name": f"Copa do Brasil — {st_name}", "opp": opp,
                 "opp_str": _team_strength(opp), "home": sp_m["home"] == "São Paulo",
-                "knockout": True, "played": True, "score": sp_m.get("score"), "stage_idx": idx,
+                "knockout": True, "played": True, "score": sp_m.get("score"),
+                "stage_idx": idx, "match_id": sp_m.get("match_id"),
             })
         elif idx == cdb["stage_idx"] and cdb["spfc_alive"]:
             sp_pair = next(((h, a) for h, a in cdb["current_pairs"] if "São Paulo" in (h, a)), None)
@@ -1391,7 +1984,7 @@ def get_all_season_fixtures(state: dict) -> list[dict]:
                     "date": cdb["dates"][idx], "comp": "copa_brasil", "tag": "CDB",
                     "comp_name": f"Copa do Brasil — {st_name}", "opp": opp,
                     "opp_str": _team_strength(opp), "home": sp_pair[0] == "São Paulo",
-                    "knockout": True, "played": False, "score": None, "stage_idx": idx,
+                    "knockout": True, "played": False, "score": None, "stage_idx": idx, "match_id": None,
                 })
 
     # Continental (Grupos + Mata-Mata)
@@ -1403,6 +1996,7 @@ def get_all_season_fixtures(state: dict) -> list[dict]:
             "comp_name": f"{cont['name']} — Grupo R{fx['round']}/6", "opp": fx["opp"],
             "opp_str": fx["opp_str"], "home": fx["home"], "knockout": False,
             "played": fx["played"], "score": fx.get("score"), "round": fx["round"],
+            "match_id": fx.get("match_id"),
         })
     for idx, st_name in enumerate(cont["ko_stages"]):
         played_list = cont["bracket"].get(st_name, [])
@@ -1413,7 +2007,8 @@ def get_all_season_fixtures(state: dict) -> list[dict]:
                 "date": cont["ko_dates"][idx], "comp": "continental_ko", "tag": ctag,
                 "comp_name": f"{cont['name']} — {st_name}", "opp": opp,
                 "opp_str": _team_strength(opp), "home": sp_m["home"] == "São Paulo",
-                "knockout": True, "played": True, "score": sp_m.get("score"), "stage_idx": idx,
+                "knockout": True, "played": True, "score": sp_m.get("score"),
+                "stage_idx": idx, "match_id": sp_m.get("match_id"),
             })
         elif idx == cont["ko_stage_idx"] and cont["spfc_alive"] and cont["current_pairs"]:
             sp_pair = next(((h, a) for h, a in cont["current_pairs"] if "São Paulo" in (h, a)), None)
@@ -1423,7 +2018,7 @@ def get_all_season_fixtures(state: dict) -> list[dict]:
                     "date": cont["ko_dates"][idx], "comp": "continental_ko", "tag": ctag,
                     "comp_name": f"{cont['name']} — {st_name}", "opp": opp,
                     "opp_str": _team_strength(opp), "home": sp_pair[0] == "São Paulo",
-                    "knockout": True, "played": False, "score": None, "stage_idx": idx,
+                    "knockout": True, "played": False, "score": None, "stage_idx": idx, "match_id": None,
                 })
 
     items.sort(key=lambda x: x["date"])
@@ -1452,15 +2047,14 @@ def get_calendar_events_for_season(state: dict) -> list[dict]:
         away_team = fx["opp"] if fx["home"] else "São Paulo"
         short_title = f"SPFC × {fx['opp']}" if fx["home"] else f"{fx['opp']} × SPFC"
         cal.append({
-            "date": fx["date"], "kind": "match", "tag": fx["tag"],
+            "date": fx["date"], "kind": "match", "tag": fx["tag"], "comp": fx["comp"],
             "title": short_title,
             "full_title": f"{home_team} × {away_team}",
             "home_team": home_team,
             "away_team": away_team,
             "subtitle": fx["comp_name"], "played": fx["played"],
-            "score": fx["score"], "home": fx["home"],
+            "score": fx["score"], "home": fx["home"], "match_id": fx.get("match_id"),
         })
-    # Ritos estatutários fixos do ano
     cal.append({"date": f"{year}-03-15", "kind": "rito", "tag": "CD", "title": "Votação das Contas (Art. 62 'd')", "subtitle": "Conselho Deliberativo"})
     for m in (2, 4, 6, 8, 10, 12):
         cal.append({"date": f"{year}-{m:02d}-20", "kind": "cd", "tag": "CD", "title": "Reunião Bimestral do CD", "subtitle": "Art. 62 'c'"})
@@ -1514,9 +2108,14 @@ def _handle_early_elimination(state: dict, comp_label: str, hole_mi: float, chur
 
 
 def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
-    """Executa a simulação probabilística v6 (Dixon-Coles 9x9, α=0,030) e atualiza físico, moral, bilheteria e stats."""
+    """Executa simulação v7 (Dixon-Coles 9x9, α=0,030), arbitragem com nota/erros, DM transparente,
+       estatísticas completas FM (posse, chutes, no alvo, xG, desarmes, escanteios, cartões, notas individuais)
+       e salva relatório completo clicável por match_id.
+    """
     fb = state["football"]
     eff = finance.budget_area_effects(state)
+    med_mods = compute_medical_modifiers(state)
+    infra_eff = infrastructure.compute_infrastructure_effects(state)
     model = compute_match_model(state, fixture)
     lineup, plan = model["lineup"], model["plan"]
 
@@ -1526,14 +2125,35 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
 
     sp_goals, opp_goals = sample_dixon_coles_score(model["lambda_sp"], model["lambda_opp"])
 
-    posse = int(max(32, min(69, 50 + (model["mid"] - fixture["opp_str"]) * 0.85
-                            + (5 if plan["style"] == "posse" else -4 if plan["style"] == "contra_ataque" else 0)
-                            + random.randint(-4, 4))))
+    # Arbitragem da partida (nota 0–10 + eventual erro capital que pode impactar placar/cartão)
+    ref_eval = refereeing.evaluate_match_refereeing(state, fixture, sp_goals, opp_goals, is_derby)
+    sp_goals = max(0, sp_goals + int(ref_eval.get("goal_delta_sp", 0)))
+    opp_goals = max(0, opp_goals + int(ref_eval.get("goal_delta_opp", 0)))
+
+    posse_sp = int(max(32, min(69, 50 + (model["mid"] - fixture["opp_str"]) * 0.85
+                               + (5 if plan["style"] == "posse" else -4 if plan["style"] == "contra_ataque" else 0)
+                               + random.randint(-4, 4))))
+    posse_opp = 100 - posse_sp
+
     sp_shots = max(sp_goals + 2, int(model["lambda_sp"] * 7.2 + random.randint(0, 5)))
     opp_shots = max(opp_goals + 2, int(model["lambda_opp"] * 7.2 + random.randint(0, 5)))
+    sp_sot = max(sp_goals, min(sp_shots, int(round(sp_shots * random.uniform(0.32, 0.52)))))
+    opp_sot = max(opp_goals, min(opp_shots, int(round(opp_shots * random.uniform(0.30, 0.50)))))
+    sp_xg = round(max(0.15, model["lambda_sp"] * random.uniform(0.76, 1.26) + sp_goals * 0.14), 2)
+    opp_xg = round(max(0.12, model["lambda_opp"] * random.uniform(0.76, 1.26) + opp_goals * 0.14), 2)
+    sp_tackles = random.randint(12, 24)
+    opp_tackles = random.randint(12, 24)
+    sp_corners = max(1, int(round(sp_shots * 0.36 + random.randint(-1, 2))))
+    opp_corners = max(1, int(round(opp_shots * 0.36 + random.randint(-1, 2))))
 
-    fb["yellow_cards"] = fb.get("yellow_cards", 0) + random.randint(1, 4)
-    fb["red_cards"] = fb.get("red_cards", 0) + (1 if random.random() < 0.07 else 0)
+    card_mult = float(next((r.get("card_tendency", 1.0) for r in fb.get("refereeing", {}).get("referees", []) if r["id"] == ref_eval["referee_id"]), 1.0))
+    sp_yellow = max(0, int(round(random.randint(1, 3) * card_mult)))
+    opp_yellow = max(0, int(round(random.randint(1, 4) * card_mult)))
+    sp_red = int(ref_eval.get("extra_red_sp", 0)) + (1 if random.random() < (0.05 * card_mult) else 0)
+    opp_red = 1 if random.random() < (0.06 * card_mult) else 0
+
+    fb["yellow_cards"] = fb.get("yellow_cards", 0) + sp_yellow
+    fb["red_cards"] = fb.get("red_cards", 0) + sp_red
 
     events = []
     attackers = [p for p in lineup if p["pos"] in ("ATA", "MEI")] or lineup
@@ -1547,10 +2167,16 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
         pool = [p for p in midfielders + attackers if p["id"] != sid] or lineup
         return random.choice(pool)
 
+    player_match_goals = {}
+    player_match_assists = {}
+    player_match_cards = {}
+
     for _ in range(sp_goals):
         sc = pick_scorer()
         asst = pick_assister(sc["id"])
         sc["goals"] += 1; asst["assists"] += 1
+        player_match_goals[sc["id"]] = player_match_goals.get(sc["id"], 0) + 1
+        player_match_assists[asst["id"]] = player_match_assists.get(asst["id"], 0) + 1
         events.append({"min": random.randint(3, 89), "team": "SPFC", "type": "gol",
                        "text": f"GOL DO SÃO PAULO! {sc['name']} finaliza com passe de {asst['name']}."})
     for _ in range(opp_goals):
@@ -1559,6 +2185,20 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
         p = random.choice(lineup)
         events.append({"min": random.randint(5, 88), "team": "SPFC", "type": "chance",
                        "text": f"Boa chegada tricolor: {p['name']} leva perigo à área adversária."})
+
+    # Cartões na linha do tempo
+    for _ in range(min(sp_yellow, len(lineup))):
+        cp = random.choice(lineup)
+        player_match_cards[cp["id"]] = "A"
+        events.append({"min": random.randint(12, 87), "team": "SPFC", "type": "cartao",
+                       "text": f"Cartão amarelo para {cp['name']} (São Paulo)."})
+    if sp_red > 0 and lineup:
+        rp = random.choice(lineup)
+        player_match_cards[rp["id"]] = "V"
+        events.append({"min": random.randint(38, 86), "team": "SPFC", "type": "expulsao",
+                       "text": f"EXPULSÃO! {rp['name']} recebe cartão vermelho."})
+    if ref_eval.get("timeline_event"):
+        events.append(ref_eval["timeline_event"])
 
     penalties = None
     if fixture.get("knockout") and sp_goals == opp_goals:
@@ -1574,11 +2214,12 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
         hp_g, ap_g = (sp_pen, opp_pen) if home else (opp_pen, sp_pen)
         events.append({"min": 90, "team": "SPFC" if sp_pen > opp_pen else "OPP", "type": "penaltis",
                        "text": f"Pênaltis: {hp_t} {hp_g} × {ap_g} {ap_t}."})
-    events.sort(key=lambda e: e["min"])
 
-    # Físico, estado do gramado e lesões
+    # Físico, estado do gramado, DM transparente e registro detalhado de lesões
+    med = fb.setdefault("medical", create_initial_medical())
+    med["matches_this_month"] = int(med.get("matches_this_month", 0)) + 1
     pitch_cond = int(fb.get("pitch_condition", 88))
-    pitch_inj_mult = 1.0 + (max(0, 72 - pitch_cond) * 0.018 if home else 0.0)
+    pitch_inj_mult = 1.0 + (max(0, 72 - pitch_cond) * 0.016 / infra_eff["pitch_resilience"] if home else 0.0)
     injuries = []
     for p in fb["squad"]:
         if p["injured"] > 0:
@@ -1588,20 +2229,59 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
         p["apps"] += 1
         drop = int(round(random.randint(6, 11) * model["stamina_cost"]))
         p["fitness"] = max(38, p["fitness"] - drop)
-        inj_prob = (0.022 if p["fitness"] < 62 else 0.008) * eff["injury_mult"] * pitch_inj_mult
+        inj_prob = (0.021 if p["fitness"] < 62 else 0.0075) * med_mods["effective_injury_mult"] * pitch_inj_mult
         if random.random() < inj_prob:
-            p["injured"] = random.randint(2, 5)
-            injuries.append(f"{p['name']} ({p['injured']} jogos)")
+            inj_type = random.choices(["Muscular (Posterior)", "Muscular (Adutor)", "Entorse Tornozelo", "Trauma/Contusão"], weights=[40, 28, 18, 14], k=1)[0]
+            base_games = random.randint(2, 6) if "Muscular" in inj_type else random.randint(1, 5)
+            adj_games = max(1, int(round(base_games * med_mods["recovery_days_mult"])))
+            severity = "Leve" if adj_games <= 2 else ("Moderada" if adj_games <= 4 else "Grave")
+            p["injured"] = adj_games
+            injuries.append(f"{p['name']} — {inj_type} ({adj_games}J)")
+            med.setdefault("monthly_injuries", []).append({
+                "date": state["date"], "player_name": p["name"], "pos": p["pos"],
+                "injury_type": inj_type, "severity": severity, "games_out": adj_games,
+                "return_est": f"~{adj_games * 4} dias ({adj_games} jogos)",
+            })
+            events.append({"min": random.randint(20, 84), "team": "SPFC", "type": "lesao",
+                           "text": f"DM: {p['name']} deixa o campo sentindo {inj_type} ({severity}, {adj_games}J)."})
     for p in fb["squad"]:
-        if p["id"] not in lineup_ids and p["injured"] == 0:
-            p["fitness"] = min(100, p["fitness"] + max(8, 15 + eff["recovery_bonus"]))
+        if p["id"] not in lineup_ids and p["injured"] == 0 and not p.get("separated"):
+            p["fitness"] = min(100, p["fitness"] + max(8, 15 + med_mods["total_recovery_bonus"]))
+
+    events.sort(key=lambda e: e["min"])
 
     won = sp_goals > opp_goals or (penalties is not None and penalties[0] > penalties[1])
     lost = sp_goals < opp_goals or (penalties is not None and penalties[0] < penalties[1])
     draw = not won and not lost
 
+    # Notas individuais resumidas dos 11 titulares do SPFC (5.0 a 9.5) + MVP
+    player_ratings = []
+    for p in lineup:
+        g_p = player_match_goals.get(p["id"], 0)
+        a_p = player_match_assists.get(p["id"], 0)
+        card_p = player_match_cards.get(p["id"])
+        base_r = 6.7 if won else (6.3 if draw else 5.8)
+        base_r += (p["ovr"] - 70) * 0.03 + g_p * 1.15 + a_p * 0.65
+        if p["pos"] in ("GOL", "ZAG", "LD", "LE") and opp_goals == 0:
+            base_r += 0.55
+        elif p["pos"] in ("GOL", "ZAG") and opp_goals >= 2:
+            base_r -= 0.45
+        if card_p == "A":
+            base_r -= 0.25
+        elif card_p == "V":
+            base_r -= 1.25
+        rating = round(_clamp(base_r + random.uniform(-0.45, 0.45), 4.8, 9.6), 1)
+        player_ratings.append({
+            "id": p["id"], "name": p["name"], "pos": p["pos"], "rating": rating,
+            "goals": g_p, "assists": a_p, "card": card_p, "mvp": False,
+        })
+    if player_ratings:
+        best_pr = max(player_ratings, key=lambda x: x["rating"])
+        best_pr["mvp"] = True
+
     for p in fb["squad"]:
-        p["morale"] = max(15, min(98, p["morale"] + (4 if won else (-4 if lost else 0))))
+        if not p.get("separated"):
+            p["morale"] = max(15, min(98, p["morale"] + (4 if won else (-4 if lost else 0))))
     fb["streak"] = max(1, fb["streak"] + 1) if won else (min(-1, fb["streak"] - 1) if lost else 0)
     fb["consecutive_losses"] = int(fb.get("consecutive_losses", 0)) + 1 if lost else 0
     fb["season_matches_played"] = int(fb.get("season_matches_played", 0)) + 1
@@ -1610,23 +2290,27 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
     _update_opponent_after_match(
         state, opp_name, opp_goals, sp_goals,
         rotated=bool((model.get("opp_metrics") or {}).get("rotated")),
+        opp_name="São Paulo",
     )
 
     attendance, ticket_rev, gross_rev, match_cost, alt_used = 0, 0.0, 0.0, 0.0, False
     if home:
         fin = state["finance"]
         torcida = state["metrics"]["torcida"]
+        max_cap = infra_eff["morumbis_capacity"]
         alt_used = state.get("commercial", {}).get("next_home_alt_stadium", 0) > 0
         if alt_used:
             state["commercial"]["next_home_alt_stadium"] -= 1
-        base_att = 26000 + int(torcida * 340) + (12000 if is_derby else 0) + (9000 if fixture.get("knockout") else 0)
+        base_att = 26000 + int(torcida * 360) + (12500 if is_derby else 0) + (9500 if fixture.get("knockout") else 0)
+        if max_cap > 67000:
+            base_att = int(base_att * (max_cap / 66795.0))
         if alt_used:
-            base_att = int(base_att * 0.54)  # Pacaembu / capacidade reduzida por show
-        attendance = max(14000, min(65000, int(base_att * (0.9 + 0.1 * eff["event_rev_mult"])) + random.randint(-3500, 3500)))
+            base_att = int(base_att * 0.54)
+        attendance = max(14000, min(max_cap, int(base_att * (0.9 + 0.1 * eff["event_rev_mult"])) + random.randint(-3500, 3500)))
         fb.setdefault("home_attendances", []).append(attendance)
-        # Renda Bruta (ingresso médio ~R$ 88) menos custos pesados (margem líquida real 56%–64%)
-        gross_rev = round((attendance * 88.0) / 1_000_000.0, 2)
-        margin = random.uniform(0.56, 0.64) - (0.08 if alt_used else 0.0)  # aluguel de arena alternativa reduz margem!
+        avg_ticket = 88.0 * infra_eff["ticket_price_mult"]
+        gross_rev = round((attendance * avg_ticket) / 1_000_000.0, 2)
+        margin = random.uniform(0.56, 0.64) - (0.08 if alt_used else 0.0)
         ticket_rev = round(gross_rev * margin, 2)
         match_cost = round(gross_rev - ticket_rev, 2)
         fin["cash"] = round(fin["cash"] + ticket_rev, 2)
@@ -1650,12 +2334,37 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
     away_goals = opp_goals if home else sp_goals
     pen_ha = penalties if home else ((penalties[1], penalties[0]) if penalties else None)
 
+    stats = {
+        "posse_home": posse_sp if home else posse_opp,
+        "posse_away": posse_opp if home else posse_sp,
+        "shots_home": sp_shots if home else opp_shots,
+        "shots_away": opp_shots if home else sp_shots,
+        "sot_home": sp_sot if home else opp_sot,
+        "sot_away": opp_sot if home else sp_sot,
+        "xg_home": sp_xg if home else opp_xg,
+        "xg_away": opp_xg if home else sp_xg,
+        "tackles_home": sp_tackles if home else opp_tackles,
+        "tackles_away": opp_tackles if home else sp_tackles,
+        "corners_home": sp_corners if home else opp_corners,
+        "corners_away": opp_corners if home else sp_corners,
+        "yellow_home": sp_yellow if home else opp_yellow,
+        "yellow_away": opp_yellow if home else sp_yellow,
+        "red_home": sp_red if home else opp_red,
+        "red_away": opp_red if home else sp_red,
+    }
+
+    mid = int(fb.get("next_match_id", 1))
+    fb["next_match_id"] = mid + 1
+    ref_clean = {k: v for k, v in ref_eval.items() if k not in ("timeline_event", "goal_delta_sp", "goal_delta_opp", "extra_red_sp")}
+
     report = {
+        "match_id": mid,
         "date": state["date"], "comp": fixture["comp"], "comp_name": fixture["comp_name"],
         "opp": opp_name, "home": home, "home_team": home_team, "away_team": away_team,
         "home_goals": home_goals, "away_goals": away_goals,
         "sp_goals": sp_goals, "opp_goals": opp_goals, "penalties": penalties, "penalties_ha": pen_ha,
-        "won": won, "lost": lost, "draw": draw, "posse": posse, "sp_shots": sp_shots, "opp_shots": opp_shots,
+        "won": won, "lost": lost, "draw": draw, "posse": posse_sp, "sp_shots": sp_shots, "opp_shots": opp_shots,
+        "stats": stats, "player_ratings": player_ratings, "referee": ref_clean,
         "attendance": attendance, "ticket_rev": ticket_rev, "events": events, "injuries": injuries,
         "prize_msg": None, "formation": plan["formation"], "style": plan["style_label"],
         "mentality": plan["mentality_label"], "coach_note": plan["note"],
@@ -1663,32 +2372,39 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
         "spfc_metrics": model["spfc_metrics"], "opp_metrics": model["opp_metrics"],
     }
     fb["last_match"] = report
+    fb.setdefault("match_reports", []).insert(0, report)
+    fb["match_reports"] = fb["match_reports"][:60]
     fb["history"].insert(0, {
-        "date": state["date"], "comp": fixture["comp_name"], "opp": opp_name, "home": home,
+        "match_id": mid,
+        "date": state["date"], "comp": fixture["comp_name"], "comp_key": fixture["comp"], "opp": opp_name, "home": home,
         "home_team": home_team, "away_team": away_team, "home_goals": home_goals, "away_goals": away_goals,
         "score": f"{home_goals} - {away_goals}" + (f" ({pen_ha[0]}-{pen_ha[1]} p)" if pen_ha else ""),
         "res": "V" if won else ("D" if lost else "E"),
+        "ref_rating": ref_clean["rating"],
+        "ref_error": bool(ref_clean.get("error_against_spfc")),
     })
     fb["history"] = fb["history"][:60]
     return report
 
 
 def process_day_competitions(state: dict) -> list[dict]:
-    """Processa todos os jogos (do São Paulo e dos demais clubes) agendados para `state['date']`."""
+    """Processa todos os jogos (SPFC + Séries A/B/C/D + Paulistão + Copa do Brasil + Libertadores & Sul-Americana)."""
     cur_date = state["date"]
     comps = state["football"]["competitions"]
     spfc_reports = []
 
-    # 1. Paulistão — Fase de Classificação
+    # 1. Paulistão — Fase de Classificação (8 rodadas / 4 Potes)
     p = comps["paulistao"]
+    pau_tot = int(p.get("total_rounds", len(p["schedule"])))
     for fx in p["schedule"]:
         if not fx["played"] and fx["date"] == cur_date:
             rep = simulate_spfc_match_core(state, {
-                "comp": "paulistao", "comp_name": f"Paulistão — Rodada {fx['round']}/12",
+                "comp": "paulistao", "comp_name": f"Paulistão — Rodada {fx['round']}/{pau_tot}",
                 "opp": fx["opp"], "opp_str": fx["opp_str"], "home": fx["home"], "knockout": False,
             })
             fx["played"] = True
             fx["score"] = f"{rep['home_goals']} - {rep['away_goals']}"
+            fx["match_id"] = rep["match_id"]
             for h, a in fx["pairs"]:
                 if "São Paulo" in (h, a):
                     gh, ga = (rep["sp_goals"], rep["opp_goals"]) if h == "São Paulo" else (rep["opp_goals"], rep["sp_goals"])
@@ -1697,7 +2413,6 @@ def process_day_competitions(state: dict) -> list[dict]:
                 _apply_table_result(p["table"], h, a, gh, ga)
             spfc_reports.append(rep)
 
-            # Fim das 12 rodadas -> gera Quartas de Final (1ºx8º, 2ºx7º, 3ºx6º, 4ºx5º)
             if all(x["played"] for x in p["schedule"]):
                 ranked = [r["team"] for r in sort_table(p["table"])]
                 top8 = ranked[:8]
@@ -1732,6 +2447,7 @@ def process_day_competitions(state: dict) -> list[dict]:
                 m["winner"] = _match_winner(m["home"], m["away"], gh, ga, pen)
                 m["score"] = f"{gh} - {ga}" + (f" ({pen[0]}-{pen[1]} p)" if pen else "")
                 m["played"] = True
+                m["match_id"] = rep["match_id"]
                 if m["winner"] == "São Paulo":
                     prizes = [3.0, 4.0, 7.0]
                     rep["prize_msg"] = _award_prize(state, prizes[p["ko_stage_idx"]], f"Paulistão ({st_name})")
@@ -1773,6 +2489,7 @@ def process_day_competitions(state: dict) -> list[dict]:
             })
             fx["played"] = True
             fx["score"] = f"{rep['home_goals']} - {rep['away_goals']}"
+            fx["match_id"] = rep["match_id"]
             br["round"] += 1
             for h, a in fx["pairs"]:
                 if "São Paulo" in (h, a):
@@ -1788,7 +2505,6 @@ def process_day_competitions(state: dict) -> list[dict]:
                 br["relegated"] = [r["team"] for r in ranked[-4:]]
                 sp_row = br["table"]["São Paulo"]
                 br["result"] = f"{pos}º lugar ({sp_row['pts']} pts)"
-                # Cota de Performance de TV paga em Dezembro conforme posição na tabela!
                 prize_val = max(12.0, round(54.0 - (pos - 1) * 2.2, 1))
                 rep["prize_msg"] = _award_prize(state, prize_val, f"{pos}º lugar no Brasileirão", is_tv_perf=True)
                 if pos == 1:
@@ -1800,20 +2516,21 @@ def process_day_competitions(state: dict) -> list[dict]:
                     state["metrics"]["torcida"] = max(5, state["metrics"]["torcida"] - 28)
             spfc_reports.append(rep)
 
-    # 4. Copa do Brasil (todas as fases simuladas até a Final, mesmo se o SPFC cair!)
+    # 4. Copa do Brasil
     cdb = comps["copa_brasil"]
     if cdb["stage_idx"] < len(cdb["stages"]) and cur_date == cdb["dates"][cdb["stage_idx"]]:
         st_name = cdb["stages"][cdb["stage_idx"]]
         prizes = [3.5, 4.5, 9.5, 31.5, 73.5]
-        results = []
-        winners = []
+        results, winners = [], []
         for h, a in cdb["current_pairs"]:
+            mid_val = None
             if "São Paulo" in (h, a):
                 opp = a if h == "São Paulo" else h
                 rep = simulate_spfc_match_core(state, {
                     "comp": "copa_brasil", "comp_name": f"Copa do Brasil — {st_name}",
                     "opp": opp, "opp_str": _team_strength(opp), "home": h == "São Paulo", "knockout": True,
                 })
+                mid_val = rep["match_id"]
                 gh, ga = (rep["sp_goals"], rep["opp_goals"]) if h == "São Paulo" else (rep["opp_goals"], rep["sp_goals"])
                 pen = rep["penalties"] if h == "São Paulo" else ((rep["penalties"][1], rep["penalties"][0]) if rep["penalties"] else None)
                 win_t = _match_winner(h, a, gh, ga, pen)
@@ -1835,7 +2552,7 @@ def process_day_competitions(state: dict) -> list[dict]:
                 gh, ga, pen = _sim_neutral_score(state, h, a, True)
                 win_t = _match_winner(h, a, gh, ga, pen)
             score_s = f"{gh} - {ga}" + (f" ({pen[0]}-{pen[1]} p)" if pen else "")
-            results.append({"home": h, "away": a, "score": score_s, "winner": win_t, "played": True})
+            results.append({"home": h, "away": a, "score": score_s, "winner": win_t, "played": True, "match_id": mid_val})
             winners.append(win_t)
 
         cdb["bracket"][st_name] = results
@@ -1846,7 +2563,7 @@ def process_day_competitions(state: dict) -> list[dict]:
             cdb["current_pairs"] = []
             cdb["champion"] = winners[0] if winners else None
 
-    # 5. Continental — Fase de Grupos (6 rodadas completas)
+    # 5. Continental do São Paulo — Grupos + Mata-Mata
     cont = comps["continental"]
     is_lib = cont["name"] == "Libertadores"
     for fx in cont["group_schedule"]:
@@ -1857,6 +2574,7 @@ def process_day_competitions(state: dict) -> list[dict]:
             })
             fx["played"] = True
             fx["score"] = f"{rep['home_goals']} - {rep['away_goals']}"
+            fx["match_id"] = rep["match_id"]
             if rep["won"]:
                 rep["prize_msg"] = _award_prize(state, 1.8 if is_lib else 0.7, f"Vitória na {cont['name']}")
             for h, a in fx["pairs"]:
@@ -1884,18 +2602,19 @@ def process_day_competitions(state: dict) -> list[dict]:
                 random.shuffle(all16)
                 cont["current_pairs"] = [(all16[i], all16[i + 1]) for i in range(0, 16, 2)]
 
-    # 6. Continental — Mata-Mata (Oitavas -> Final)
     if cont["ko_stage_idx"] < 4 and cur_date == cont["ko_dates"][cont["ko_stage_idx"]] and cont["current_pairs"]:
         st_name = cont["ko_stages"][cont["ko_stage_idx"]]
         ko_prizes = [6.5, 9.0, 12.0, 95.0] if is_lib else [3.0, 4.0, 5.5, 32.0]
         results, winners = [], []
         for h, a in cont["current_pairs"]:
+            mid_val = None
             if "São Paulo" in (h, a):
                 opp = a if h == "São Paulo" else h
                 rep = simulate_spfc_match_core(state, {
                     "comp": "continental_ko", "comp_name": f"{cont['name']} — {st_name}",
                     "opp": opp, "opp_str": _team_strength(opp), "home": h == "São Paulo", "knockout": True,
                 })
+                mid_val = rep["match_id"]
                 gh, ga = (rep["sp_goals"], rep["opp_goals"]) if h == "São Paulo" else (rep["opp_goals"], rep["sp_goals"])
                 pen = rep["penalties"] if h == "São Paulo" else ((rep["penalties"][1], rep["penalties"][0]) if rep["penalties"] else None)
                 win_t = _match_winner(h, a, gh, ga, pen)
@@ -1917,7 +2636,7 @@ def process_day_competitions(state: dict) -> list[dict]:
                 gh, ga, pen = _sim_neutral_score(state, h, a, True)
                 win_t = _match_winner(h, a, gh, ga, pen)
             score_s = f"{gh} - {ga}" + (f" ({pen[0]}-{pen[1]} p)" if pen else "")
-            results.append({"home": h, "away": a, "score": score_s, "winner": win_t, "played": True})
+            results.append({"home": h, "away": a, "score": score_s, "winner": win_t, "played": True, "match_id": mid_val})
             winners.append(win_t)
 
         cont["bracket"][st_name] = results
@@ -1928,13 +2647,20 @@ def process_day_competitions(state: dict) -> list[dict]:
             cont["current_pairs"] = []
             cont["champion"] = winners[0] if winners else None
 
+    # 6. Pirâmide Nacional (Séries B, C e D) + Continental Paralela (Libertadores/Sul-Americana simultâneas!)
+    competitions_pyramid.process_day_pyramid_and_secondary(
+        state, _sim_neutral_score, _apply_table_result, sort_table, _match_winner,
+    )
+
     return spfc_reports
 
 
 def archive_current_season(state: dict, net_result: float, end_debt: float) -> dict:
-    """Guarda tabelas, chaves, campeões e desempenho da temporada encerrada para consulta nos anos seguintes."""
+    """Guarda tabelas, chaves, campeões (incluindo Séries B/C/D e ambas as Continentais) no arquivo histórico."""
     comps = state["football"]["competitions"]
     p, br, cdb, cont = comps["paulistao"], comps["brasileirao"], comps["copa_brasil"], comps["continental"]
+    sb, sc, sd = comps.get("serie_b"), comps.get("serie_c"), comps.get("serie_d")
+    sec = comps.get("continental_secondary")
     sp_br = br["table"]["São Paulo"]
     pos = get_brasileirao_position(state)
 
@@ -1955,6 +2681,23 @@ def archive_current_season(state: dict, net_result: float, end_debt: float) -> d
             "table": sort_table(br["table"]),
             "relegated": list(br.get("relegated", [])),
         },
+        "serie_b": {
+            "champion": sb.get("champion") if sb else None,
+            "promoted": list(sb.get("promoted", [])) if sb else [],
+            "relegated": list(sb.get("relegated", [])) if sb else [],
+            "table": sort_table(sb["table"]) if sb and sb.get("table") else [],
+        },
+        "serie_c": {
+            "champion": sc.get("champion") if sc else None,
+            "promoted": list(sc.get("promoted", [])) if sc else [],
+            "relegated": list(sc.get("relegated", [])) if sc else [],
+            "table": sort_table(sc["table"]) if sc and sc.get("table") else [],
+        },
+        "serie_d": {
+            "champion": sd.get("champion") if sd else None,
+            "promoted": list(sd.get("promoted", [])) if sd else [],
+            "bracket": deepcopy(sd["bracket"]) if sd else {},
+        },
         "copa_brasil": {
             "champion": cdb["champion"],
             "spfc_result": cdb["result"] or "Encerrado",
@@ -1966,6 +2709,11 @@ def archive_current_season(state: dict, net_result: float, end_debt: float) -> d
             "spfc_result": cont["result"] or "Encerrado",
             "group_table": sort_table(cont["group_table"]),
             "bracket": deepcopy(cont["bracket"]),
+        },
+        "continental_secondary": {
+            "name": sec["name"] if sec else ("Libertadores" if cont["name"] == "Sul-Americana" else "Sul-Americana"),
+            "champion": sec.get("champion") if sec else None,
+            "bracket": deepcopy(sec["bracket"]) if sec else {},
         },
         "finance_net": net_result,
         "debt_end": end_debt,
@@ -1990,35 +2738,62 @@ def monthly_payroll_millions(state: dict) -> float:
 
 
 def generate_incoming_offer(state: dict) -> dict | None:
+    """Gera propostas de compra ou empréstimo (priorizando atletas na Lista de Transferências / Empréstimo)."""
     squad = state["football"]["squad"]
-    if len(squad) <= 18 or len(state["football"]["incoming_offers"]) >= 3:
+    if len(squad) <= 18 or len(state["football"]["incoming_offers"]) >= 4:
         return None
     existing = {o["player_id"] for o in state["football"]["incoming_offers"]}
-    cands = [p for p in squad if p["id"] not in existing and p["value"] >= 4.0]
+    cands = [
+        p for p in squad
+        if p["id"] not in existing and (p["value"] >= 3.0 or p.get("transfer_listed") or p.get("loan_listed"))
+    ]
     if not cands:
         return None
-    p = random.choices(cands, weights=[p["value"] + (8 if p["cotia"] else 0) for p in cands], k=1)[0]
+
+    def offer_weight(p):
+        w = max(1.5, p["value"]) + (8.0 if p.get("cotia") else 0.0)
+        if p.get("transfer_listed"):
+            w *= 3.8
+        elif p.get("loan_listed"):
+            w *= 3.4
+        return w
+
+    p = random.choices(cands, weights=[offer_weight(c) for c in cands], k=1)[0]
     buyer = random.choice(data.FOREIGN_BUYERS)
-    amount = round(p["value"] * random.uniform(0.88, 1.32), 1)
-    upfront = round(amount * 0.45, 1)
-    installments = round((amount - upfront) / 12.0, 2)
-    offer = {
-        "id": random.randint(10000, 99999), "player_id": p["id"], "player_name": p["name"],
-        "pos": p["pos"], "age": p["age"], "ovr": p["ovr"], "buyer": buyer,
-        "amount": amount, "upfront": upfront, "monthly": installments, "months": 12,
-        "created_date": state.get("date"), "days_left": 10,
-    }
+
+    if p.get("loan_listed"):
+        loan_fee = round(max(0.5, p["value"] * random.uniform(0.08, 0.16)), 1)
+        salary_cov_pct = random.choice([80, 90, 100])
+        offer = {
+            "id": random.randint(10000, 99999), "offer_type": "loan",
+            "player_id": p["id"], "player_name": p["name"], "pos": p["pos"], "age": p["age"], "ovr": p["ovr"],
+            "buyer": buyer, "amount": loan_fee, "upfront": loan_fee, "monthly": 0.0, "months": 12,
+            "salary_cov_pct": salary_cov_pct,
+            "created_date": state.get("date"), "days_left": 10,
+        }
+    else:
+        mult = random.uniform(0.78, 1.15) if p.get("transfer_listed") else random.uniform(0.88, 1.32)
+        amount = round(max(1.5, p["value"] * mult), 1)
+        upfront = round(amount * 0.45, 1)
+        installments = round((amount - upfront) / 12.0, 2)
+        offer = {
+            "id": random.randint(10000, 99999), "offer_type": "transfer",
+            "player_id": p["id"], "player_name": p["name"], "pos": p["pos"], "age": p["age"], "ovr": p["ovr"],
+            "buyer": buyer, "amount": amount, "upfront": upfront, "monthly": installments, "months": 12,
+            "created_date": state.get("date"), "days_left": 10,
+        }
     state["football"]["incoming_offers"].append(offer)
     return offer
 
 
 def tick_transfer_offers_daily(state: dict) -> list[str]:
-    """Decrementa o prazo diário das propostas de compra de atletas e remove as expiradas."""
+    """Decrementa o prazo diário das propostas de compra/empréstimo de atletas e remove as expiradas."""
     kept, expired_msgs = [], []
     for o in state["football"].get("incoming_offers", []):
         dl = int(o.get("days_left", 10)) - 1
         if dl <= 0:
-            expired_msgs.append(f"Proposta expirada: {o['buyer']} retirou a oferta de R$ {o['amount']:.1f} mi por {o['player_name']}.")
+            kind_lbl = "empréstimo" if o.get("offer_type") == "loan" else "compra"
+            expired_msgs.append(f"Proposta expirada: {o['buyer']} retirou a oferta de {kind_lbl} (R$ {o['amount']:.1f} mi) por {o['player_name']}.")
         else:
             o["days_left"] = dl
             kept.append(o)

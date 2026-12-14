@@ -1,11 +1,9 @@
-"""Motor central v6 do Presidente Tricolor:
-- Motor probabilístico Log-Linear (α=0,030) + Matriz Conjunta Dixon-Coles 9×9 (ρ=-0,10),
-  ritmo de pré-temporada (Série A), fadiga de sequência (<=3d) e simetria dos 71 adversários;
-- Modelo contábil e financeiro calibrado ao SPFC (DRE vs Fluxo de Caixa Livre, Balanço Patrimonial,
-  3 Cestas de Dívida calibradas, FIDC, ILC, CNRD/Transfer Ban, PROFUT/CND, Intermediação e IPCA);
-- Rating Comercial (Confiança Geral × Relevância Nacional) regendo volume e valor de contratos;
-- Sistema de Eventos de Gabinete (dilemas estratégicos com trade-offs e consequências atrasadas)
-  e fila de pendências bloqueantes (blockingTasks).
+"""Motor central v7 do Presidente Tricolor:
+- Correção definitiva de soft-lock (etapas passivas nunca bloqueiam; sessões votáveis exigem ação explícita + fallback);
+- Motor probabilístico Dixon-Coles 9×9 (α=0,030, ρ=-0,10), Paulistão 8R (4 Potes), Pirâmide Nacional (Séries A/B/C/D)
+  e Libertadores + Sul-Americana simultâneas;
+- Infraestrutura (MorumBIS, CT Barra Funda, CFA Cotia), Arbitragem/CBF, DM transparente, Scout multidisciplinar
+  com cauda longa, Mercado dinâmico de Técnicos, Gestão ativa de Elenco, Cotia com diretrizes e Comunicação procedural.
 """
 
 import json
@@ -14,30 +12,129 @@ import random
 from copy import deepcopy
 from datetime import date, timedelta
 
-from . import data, statute, football, finance, politics, events, commercial, messages, cabinet_events
+from . import (
+    data, statute, football, finance, politics, events, commercial,
+    messages, cabinet_events, infrastructure, refereeing, scout_system,
+    coaches, competitions_pyramid,
+)
 
 
 SAVE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "saves")
 SAVE_FILE = os.path.join(SAVE_DIR, "save_spfc.json")
 
 
-def ensure_v6_compat(state: dict) -> dict:
-    """Garante compatibilidade total com saves v5 ao migrar para v6."""
-    state["schema_version"] = 6
-    state.setdefault("cabinet", cabinet_events.create_initial_cabinet_state())
+def ensure_v7_compat(state: dict) -> dict:
+    """Garante compatibilidade total com saves v5/v6 ao migrar para v7."""
+    state["schema_version"] = 7
+    cab = state.setdefault("cabinet", cabinet_events.create_initial_cabinet_state())
+    cab.setdefault("pending_queue", [])
+    cab.setdefault("pressure_regime", "normal")
+    cab.setdefault("regime_days_left", 14)
+
+    state.setdefault("infrastructure", infrastructure.create_initial_infrastructure())
+    state.setdefault("communication_flags", {})
+    state.setdefault("recent_msg_signatures", [])
+
+    # Garante perfis nos executivos contratados e candidatos
+    exec_prof_map = {e["name"]: e.get("perfil", "tecnico") for e in ([data.EXEC_PENDING] + data.EXEC_INITIAL + data.EXEC_CANDIDATES)}
+    for ex in state["politics"].get("executives", []):
+        ex.setdefault("perfil", exec_prof_map.get(ex["name"], "tecnico"))
+    for ex in state["politics"].get("exec_candidates", []):
+        ex.setdefault("perfil", exec_prof_map.get(ex["name"], "tecnico"))
+
+    # Normaliza pending_reform legado (etapa passiva nunca bloqueia!)
+    pr = state["politics"].get("pending_reform")
+    if pr:
+        if pr.get("stage") == "comissao":
+            pr["awaiting_action"] = False
+        elif pr.get("stage") == "cd":
+            pr["stage"] = "cd_session" if int(pr.get("days_left", 0)) <= 0 else "cd_wait"
+            pr["awaiting_action"] = pr["stage"] == "cd_session"
+        elif pr.get("stage") == "age":
+            pr["stage"] = "age_session" if int(pr.get("days_left", 0)) <= 0 else "age_wait"
+            pr["awaiting_action"] = pr["stage"] == "age_session"
+        else:
+            pr.setdefault("awaiting_action", pr.get("stage") in ("cd_session", "age_session"))
+        ref = statute.get_reform(pr.get("id", ""))
+        if ref:
+            pr.setdefault("title", ref["title"])
+
     fb = state["football"]
     fb.setdefault("consecutive_losses", 0)
     fb.setdefault("season_matches_played", 0)
     fb.setdefault("last_match_date", None)
     fb.setdefault("last_lineup_ids", [])
     fb.setdefault("pitch_condition", 88)
-    fb.get("coach", {}).setdefault("confidence", 72)
-    for club in fb.get("clubs", {}).values():
-        club.setdefault("season_matches_played", 0)
-        club.setdefault("last_match_date", None)
-        club.setdefault("rotated_last", False)
+    fb.setdefault("youth_directive", "autonomia")
+    fb.setdefault("medical", football.create_initial_medical())
+    fb.setdefault("refereeing", refereeing.create_initial_refereeing())
+    fb.setdefault("coach_market", coaches.create_initial_coach_market())
+    fb.setdefault("coach_negotiation", None)
+    fb.setdefault("friendly_termination", None)
+    fb.setdefault("match_reports", [])
+    fb.setdefault("next_match_id", len(fb.get("match_reports", [])) + 1)
+    fb.setdefault("serie_b_pool", deepcopy(data.SERIE_B))
+    fb.setdefault("serie_c_pool", deepcopy(data.SERIE_C))
+    fb.setdefault("serie_d_pool", deepcopy(data.SERIE_D))
+
+    coach = fb.get("coach", {})
+    coach.setdefault("confidence", 72)
+    coach.setdefault("promises", [])
+    coach.setdefault("promises_labels", [])
+
+    scout_system.ensure_scout_v7(state)
+
+    for p in fb.get("squad", []):
+        p.setdefault("transfer_listed", False)
+        p.setdefault("loan_listed", False)
+        p.setdefault("separated", False)
+        p.setdefault("unhappy_reason", None)
+    for y in fb.get("cotia_academy", []):
+        y.setdefault("contract_end", state["season"] + 2)
+        y.setdefault("months_ready_waiting", 0)
+        y.setdefault("satisfaction", 78)
+        y.setdefault("harassment_clubs", [])
+        y.setdefault("refusing_renewal", False)
+
+    # Garante clubes da pirâmide completa no cadastro de rivais
+    clubs = fb.setdefault("clubs", {})
+    for pool in (data.SERIE_A, data.SERIE_B, data.SERIE_C, data.SERIE_D, data.REGIONAL_ASCENDING_POOL, data.PAULISTAO, data.LIBERTADORES_POOL, data.SULAMERICANA_POOL):
+        for name, ovr in pool.items():
+            if name != "São Paulo":
+                if name not in clubs:
+                    clubs[name] = football._build_opponent_club(name, ovr)
+                else:
+                    clubs[name].setdefault("season_matches_played", 0)
+                    clubs[name].setdefault("last_match_date", None)
+                    clubs[name].setdefault("rotated_last", False)
+                    clubs[name].setdefault("recent_results", [])
+                    clubs[name].setdefault("key_players", football._build_opponent_club(name, ovr)["key_players"])
+
+    # Garante Séries B, C, D e Continental Secundária em saves migrados da v6
+    comps = fb.get("competitions", {})
+    if comps and ("serie_b" not in comps or "continental_secondary" not in comps):
+        dates = football._generate_season_dates(state["season"])
+        if "serie_b" not in comps:
+            pyr = competitions_pyramid.create_national_pyramid(
+                state["season"], dates["br"],
+                serie_b_clubs=fb.get("serie_b_pool"),
+                serie_c_clubs=fb.get("serie_c_pool"),
+                serie_d_clubs=fb.get("serie_d_pool"),
+            )
+            comps["serie_b"] = pyr["serie_b"]
+            comps["serie_c"] = pyr["serie_c"]
+            comps["serie_d"] = pyr["serie_d"]
+        if "continental_secondary" not in comps:
+            cur_c = comps.get("continental", {}).get("name", "Sul-Americana")
+            sec_name = "Libertadores" if cur_c == "Sul-Americana" else "Sul-Americana"
+            comps["continental_secondary"] = competitions_pyramid.create_secondary_continental(
+                state["season"], sec_name, dates["cont_group"], dates["cont_ko"],
+                serie_a_clubs=fb.get("serie_a_pool"),
+            )
+
     for o in fb.get("incoming_offers", []):
         o.setdefault("days_left", 10)
+        o.setdefault("offer_type", "transfer")
     com = state["commercial"]
     com.setdefault("cabinet_trust_mod", 0.0)
     for o in com.get("pending_offers", []):
@@ -46,11 +143,14 @@ def ensure_v6_compat(state: dict) -> dict:
     return state
 
 
+ensure_v6_compat = ensure_v7_compat
+
+
 def new_game(president_name: str = data.PRESIDENT_DEFAULT, vice_name: str = data.VICE_DEFAULT) -> dict:
     pol = politics.create_initial_politics(president_name, vice_name)
 
     state = {
-        "schema_version": 6,
+        "schema_version": 7,
         "president": president_name,
         "vice": vice_name,
         "date": data.START_DATE,
@@ -67,12 +167,15 @@ def new_game(president_name: str = data.PRESIDENT_DEFAULT, vice_name: str = data
         },
         "commercial": commercial.create_initial_commercial(),
         "finance": finance.create_initial_finance(),
+        "infrastructure": infrastructure.create_initial_infrastructure(),
         "football": football.create_initial_football(),
         "politics": pol,
         "cabinet": cabinet_events.create_initial_cabinet_state(),
         "messages": [],
         "last_message_date": None,
         "next_msg_id": 1,
+        "communication_flags": {},
+        "recent_msg_signatures": [],
         "active_event": None,
         "event_flags": {},
         "game_over": None,
@@ -83,16 +186,19 @@ def new_game(president_name: str = data.PRESIDENT_DEFAULT, vice_name: str = data
                 "text": (
                     f"Posse no MorumBIS! {president_name} assume a presidência do São Paulo FC (2027–2029). "
                     f"O clube herda R$ 970 mi em passivos (3 cestas), caixa de R$ 32 mi e liquidez apertada (ILC 0,53) — "
-                    f"construa Confiança Geral para destravar o Rating Comercial, indique os 3 Independentes ao CA (Art. 100) e preencha os espaços da camisa/estádio."
+                    f"construa Confiança Geral para destravar o Rating Comercial, indique os 3 Independentes ao CA (Art. 100), "
+                    f"monte sua equipe multidisciplinar de Scout e gerencie a Infraestrutura (MorumBIS, CT e Cotia)."
                 ),
             }
         ],
     }
-    # Gera relatório inicial do Scout guiado pelo treinador e 1 proposta comercial inicial (Mangas)
     football.refresh_monthly_scout_report(state)
     commercial.evaluate_commercial_rating(state)
     commercial.generate_spot_offer(state, "shirt", "mangas", manual=False)
-    return ensure_v6_compat(state)
+    nxt = football.get_next_fixture(state)
+    if nxt:
+        refereeing.get_or_assign_next_referee(state, nxt)
+    return ensure_v7_compat(state)
 
 
 def add_news(state: dict, cat: str, text: str) -> None:
@@ -113,14 +219,14 @@ def load_game() -> dict | None:
         with open(SAVE_FILE, "r", encoding="utf-8") as f:
             st = json.load(f)
         if (
-            st.get("schema_version") not in (5, 6)
+            st.get("schema_version") not in (5, 6, 7)
             or "dre_ytd" not in st.get("finance", {})
             or "clubs" not in st.get("football", {})
             or "relevancia_nacional" not in st.get("commercial", {})
             or not st.get("politics", {}).get("councilors")
         ):
             return None
-        return ensure_v6_compat(st)
+        return ensure_v7_compat(st)
     except Exception:
         return None
 
@@ -131,13 +237,19 @@ def _parse_date(s: str) -> date:
 
 
 def compute_blocking_tasks(state: dict) -> list[dict]:
-    """Fila de pendências críticas (blockingTasks) que transformam o botão Continuar em 'Responder Pendência (N)'."""
+    """Fila de pendências críticas EXECUTÁVEIS (blockingTasks).
+
+    REGRA ANTI-SOFT-LOCK (v7):
+    - Etapas passivas que apenas aguardam passagem de tempo (ex.: Reforma em Etapa 'comissao', 'cd_wait', 'age_wait')
+      NUNCA entram em blockingTasks!
+    - Apenas itens com ação executável imediata entram nesta fila.
+    """
     tasks: list[dict] = []
     if state.get("game_over"):
         return tasks
 
     cab_ev = state.get("cabinet", {}).get("active")
-    if cab_ev:
+    if cab_ev and cab_ev.get("options"):
         dl = int(cab_ev.get("days_left", cab_ev.get("urgencyDays", 5)))
         tasks.append({
             "id": f"cabinet_{cab_ev['id']}",
@@ -151,10 +263,11 @@ def compute_blocking_tasks(state: dict) -> list[dict]:
             "sub": "mensagens",
             "target": "dl-cabinet-modal",
             "open_cabinet_modal": True,
+            "executable": True,
         })
 
     act_ev = state.get("active_event")
-    if act_ev:
+    if act_ev and act_ev.get("choices"):
         tasks.append({
             "id": f"event_{act_ev['id']}",
             "kind": "statutory_event",
@@ -162,10 +275,11 @@ def compute_blocking_tasks(state: dict) -> list[dict]:
             "title": act_ev["title"],
             "subtitle": act_ev.get("tag", "Deliberação Obrigatória"),
             "urgency": "Obrigatório",
-            "actionLabel": "Abrir Votação / Deliberação →",
+            "actionLabel": "Abrir Deliberação →",
             "screen": "home",
-            "sub": "visao",
+            "sub": "resumo",
             "target": "dl-active-event",
+            "executable": True,
         })
 
     bw = state["finance"].get("budget_window", {})
@@ -181,6 +295,29 @@ def compute_blocking_tasks(state: dict) -> list[dict]:
             "screen": "financas",
             "sub": "visao",
             "target": "dl-budget-window",
+            "executable": True,
+        })
+
+    # Reforma Estatutária: SOMENTE bloqueia quando em sessão de votação com botão executável (cd_session / age_session)!
+    pr = state.get("politics", {}).get("pending_reform")
+    if pr and pr.get("awaiting_action") and pr.get("stage") in ("cd_session", "age_session"):
+        is_cd = pr["stage"] == "cd_session"
+        tasks.append({
+            "id": f"reform_{pr['id']}_{pr['stage']}",
+            "kind": "statute_vote",
+            "category": "ESTATUTO",
+            "title": f"Sessão de Votação: {pr.get('title', pr['id'])}",
+            "subtitle": (
+                "Plenário do Conselho Deliberativo (260) convocado — abra a votação nominal!"
+                if is_cd else
+                "Assembleia Geral Extraordinária (AGE) convocada — realize a votação final!"
+            ),
+            "urgency": "Votar Agora",
+            "actionLabel": "Abrir Sessão de Votação →",
+            "screen": "estatuto",
+            "sub": "reformas",
+            "target": "dl-statute-vote",
+            "executable": True,
         })
 
     for o in state.get("commercial", {}).get("pending_offers", []):
@@ -197,6 +334,7 @@ def compute_blocking_tasks(state: dict) -> list[dict]:
                 "screen": "financas",
                 "sub": "dividas",
                 "target": f"dl-com-offer-{o['id']}",
+                "executable": True,
             })
 
     for o in state.get("football", {}).get("incoming_offers", []):
@@ -207,35 +345,21 @@ def compute_blocking_tasks(state: dict) -> list[dict]:
                 "kind": "transfer_offer",
                 "category": "MERCADO",
                 "title": f"Proposta expirando: {o['player_name']} → {o['buyer']}",
-                "subtitle": f"R$ {o['amount']:.1f} mi (à vista R$ {o['upfront']:.1f} mi) — expira em {dl} dia(s).",
+                "subtitle": f"R$ {o['amount']:.1f} mi — expira em {dl} dia(s).",
                 "urgency": f"Expira {dl}d",
                 "actionLabel": "Ir para Mercado →",
                 "screen": "mercado",
                 "sub": "propostas",
                 "target": f"dl-tr-offer-{o['id']}",
+                "executable": True,
             })
-
-    pr = state.get("politics", {}).get("pending_reform")
-    if pr and int(pr.get("days_left", 99)) <= 1:
-        tasks.append({
-            "id": f"reform_{pr['id']}",
-            "kind": "statute_vote",
-            "category": "ESTATUTO",
-            "title": f"Sessão de Votação: {pr.get('title', pr['id'])}",
-            "subtitle": f"Etapa atual: {pr.get('stage', 'Plenário')} — deliberação iminente.",
-            "urgency": "Sessão",
-            "actionLabel": "Abrir Votação →",
-            "screen": "estatuto",
-            "sub": "reformas",
-            "target": "dl-statute-vote",
-        })
 
     return tasks
 
 
 def advance_next(state: dict) -> dict:
-    """Avança dia a dia até o próximo jogo do São Paulo, fechamento mensal, reforma, evento de gabinete ou no máx. 7 dias."""
-    ensure_v6_compat(state)
+    """Avança dia a dia até o próximo jogo do São Paulo, fechamento mensal, sessão de votação, evento ou máx. 7 dias."""
+    ensure_v7_compat(state)
     if state.get("game_over"):
         return {"ok": False, "messages": ["O mandato foi encerrado. Inicie um novo mandato para jogar novamente."]}
     if state.get("active_event"):
@@ -243,9 +367,12 @@ def advance_next(state: dict) -> dict:
     cab_act = state.get("cabinet", {}).get("active")
     if cab_act and not cab_act.get("deferred"):
         return {"ok": False, "messages": [f"Responda ao Evento de Gabinete pendente: {cab_act['title']}."]}
+    pr_block = state.get("politics", {}).get("pending_reform")
+    if pr_block and pr_block.get("awaiting_action") and pr_block.get("stage") in ("cd_session", "age_session"):
+        return {"ok": False, "messages": [f"Abra e execute a votação da reforma '{pr_block.get('title', pr_block['id'])}' na aba Estatuto & Reformas."]}
 
     log_msgs = []
-    eff = finance.budget_area_effects(state)
+    med_mods = football.compute_medical_modifiers(state)
     days_advanced = 0
 
     for _ in range(7):
@@ -260,15 +387,16 @@ def advance_next(state: dict) -> dict:
         if new_d.weekday() == 0:
             state["politics"]["political_actions_left"] = 2
             fb_p = state["football"]
-            fb_p["pitch_condition"] = min(92, int(fb_p.get("pitch_condition", 88)) + 2)
+            infra_eff = infrastructure.compute_infrastructure_effects(state)
+            fb_p["pitch_condition"] = min(96, int(fb_p.get("pitch_condition", 88)) + (3 if infra_eff["pitch_resilience"] >= 1.1 else 2))
 
-        # Recuperação física diária dos atletas saudáveis
-        daily_rec = max(1, 2 + (1 if eff["recovery_bonus"] >= 2 else 0))
+        # Recuperação física diária dos atletas saudáveis (integrada ao DM + CT Barra Funda)
+        daily_rec = max(1, 2 + (1 if med_mods["total_recovery_bonus"] >= 2 else 0))
         for p in state["football"]["squad"]:
-            if p["injured"] == 0:
+            if p["injured"] == 0 and not p.get("separated"):
                 p["fitness"] = min(100, p["fitness"] + daily_rec)
 
-        # 0. Prazos diários: propostas comerciais, ofertas de venda e fila de consequências de Gabinete
+        # 0. Prazos diários: ofertas comerciais, ofertas de venda e fila de Gabinete
         for em in commercial.tick_commercial_offers_daily(state):
             log_msgs.append(em)
             add_news(state, "Comercial", em)
@@ -280,7 +408,7 @@ def advance_next(state: dict) -> dict:
             log_msgs.extend(cab_ticks)
             stop = True
 
-        # 1. Processa todos os jogos agendados para hoje (SPFC + outros jogos da rodada/fase)
+        # 1. Processa todos os jogos agendados para hoje (SPFC + Séries A/B/C/D + Paulistão + CDB + Continentais)
         sp_reps = football.process_day_competitions(state)
         for rep in sp_reps:
             ht, at = rep["home_team"], rep["away_team"]
@@ -289,7 +417,12 @@ def advance_next(state: dict) -> dict:
             pen_ha = rep.get("penalties_ha")
             if pen_ha:
                 placar += f" ({pen_ha[0]}-{pen_ha[1]} pên.)"
+            ref_info = rep.get("referee") or {}
             msg = f"{rep['comp_name']}: {placar} [{rep['formation']} • {rep['style']}]"
+            if ref_info.get("name"):
+                msg += f" | Árb.: {ref_info['name']} ({ref_info.get('rating', 7.0)})"
+                if ref_info.get("error_against_spfc"):
+                    msg += " [POLÊMICA!]"
             if rep["home"]:
                 msg += f" | MorumBIS: {rep['attendance']:,} pagantes (+R$ {rep['ticket_rev']:.1f} mi)".replace(",", ".")
             if rep["prize_msg"]:
@@ -298,10 +431,10 @@ def advance_next(state: dict) -> dict:
             add_news(state, "Futebol", msg)
             stop = True
 
-        # 2. Tramitação diária de reforma estatutária (Art. 145)
+        # 2. Tramitação diária de reforma estatutária (APENAS em etapas passivas!)
         pr = state["politics"].get("pending_reform")
-        if pr:
-            pr["days_left"] -= 1
+        if pr and not pr.get("awaiting_action"):
+            pr["days_left"] = int(pr.get("days_left", 1)) - 1
             if pr["days_left"] <= 0:
                 rnotes = _advance_pending_reform(state)
                 log_msgs.extend(rnotes)
@@ -323,23 +456,40 @@ def advance_next(state: dict) -> dict:
                 add_news(state, "Alerta", al)
             state["politics"]["fiscal"]["last_opinion"] = mres["cf_note"]
 
-            # Scout atualiza lista mensal com base nos pedidos do treinador!
+            # Relatório Mensal Visual do DM enviado à Caixa de Entrada!
+            dm_rep = football.generate_monthly_dm_report(state, en["month"])
+            dm_txt = f"REFFIS Plus publicou o Relatório Mensal do DM ({en['month']}): {dm_rep['actual_injuries']} lesão(ões) • carga {dm_rep['workload_label']}."
+            log_msgs.append(dm_txt)
+            add_news(state, "DM", dm_txt)
+
+            # Infraestrutura (progresso de obras e conservação mensal)
+            for inote in infrastructure.update_infrastructure_monthly(state):
+                log_msgs.append(inote)
+                add_news(state, "Infraestrutura", inote)
+
+            # Mercado dinâmico de técnicos (demissões e contratações nos demais clubes)
+            for cnote in coaches.update_coach_market_monthly(state):
+                log_msgs.append(cnote)
+                add_news(state, "Mercado", cnote)
+
+            # Scout multidisciplinar atualiza relatório + Oportunidades de Mercado!
             football.refresh_monthly_scout_report(state)
             cap = football.scout_capacity(state)
-            s_msg = f"Departamento de Scout (capacidade {cap}/100) publicou o novo relatório mensal de atletas."
+            opps_n = len(state["football"]["scout"].get("opportunities", []))
+            s_msg = f"Departamento de Scout (K_scout {cap}/100) atualizou alvos do treinador e {opps_n} Oportunidades de Mercado."
             log_msgs.append(s_msg)
             add_news(state, "Scout", s_msg)
 
-            # Base de Cotia evolui e treinador decide promoções automaticamente
+            # Base de Cotia (cauda longa + ciclo de prontidão/assédio/promoção)
             cotia_notes = football.update_cotia_monthly(state)
             for cn in cotia_notes:
                 log_msgs.append(cn)
                 add_news(state, "Cotia", cn)
 
-            # Atualiza todos os clubes adversários (físico, adequação, situação fiscal e atrasos)
+            # Atualiza todos os clubes adversários (Séries A/B/C/D + continentais)
             football.update_opponents_monthly(state)
 
-            # Propostas comerciais mensais regidas por Poisson(λ_prop/3) via Rating Comercial (Confiança × Relevância)
+            # Propostas comerciais mensais via Rating Comercial
             new_offers = commercial.generate_monthly_commercial_offers(state)
             for off_c in new_offers:
                 cm = (
@@ -361,7 +511,6 @@ def advance_next(state: dict) -> dict:
 
             stop = True
 
-        # Reunião bimestral do CD no dia 20 dos meses pares
         if new_d.month % 2 == 0 and new_d.day == 20:
             state["politics"]["last_reuniao_cd"] = state["date"]
             add_news(state, "Conselho", "Reunião ordinária bimestral do Conselho Deliberativo realizada (Art. 62 'c').")
@@ -372,15 +521,20 @@ def advance_next(state: dict) -> dict:
             log_msgs.extend(ynotes)
             stop = True
 
-        # 5. Proposta eventual por jogador (~2.5% ao dia)
-        if not state.get("game_over") and random.random() < 0.025:
+        # 5. Proposta eventual por jogador (sobe bastante se houver atletas listados p/ venda ou empréstimo!)
+        has_listed = any(p.get("transfer_listed") or p.get("loan_listed") for p in state["football"]["squad"])
+        offer_chance = 0.055 if has_listed else 0.025
+        if not state.get("game_over") and random.random() < offer_chance:
             off = football.generate_incoming_offer(state)
             if off:
-                om = f"Proposta de compra: {off['buyer']} oferece R$ {off['amount']:.1f} mi por {off['player_name']}."
+                if off.get("offer_type") == "loan":
+                    om = f"Proposta de empréstimo: {off['buyer']} oferece taxa R$ {off['amount']:.1f} mi ({off.get('salary_cov_pct', 90)}% do salário) por {off['player_name']}."
+                else:
+                    om = f"Proposta de compra: {off['buyer']} oferece R$ {off['amount']:.1f} mi por {off['player_name']}."
                 log_msgs.append(om)
                 add_news(state, "Mercado", om)
 
-        # 6. Mensagens raras de CA / Conselheiro / Técnico / Jogador (não bloqueantes)
+        # 6. Comunicação procedural (Executivos ativos, CA, Conselheiros, Técnico, Jogadores)
         if not state.get("game_over"):
             new_msg = messages.maybe_generate_message(state)
             if new_msg:
@@ -395,7 +549,7 @@ def advance_next(state: dict) -> dict:
                 log_msgs.append(f"Deliberação pendente: {ev['title']}")
                 stop = True
 
-        # 7b. Eventos de Gabinete (Dilemas Estratégicos v6 — 1 a 2x por mês ou sob gatilho de crise)
+        # 7b. Eventos de Gabinete (Cadência Orgânica v7: calmaria × ondas de alta pressão)
         if not state.get("game_over") and not state.get("active_event"):
             cab_new = cabinet_events.maybe_trigger_cabinet_event(state)
             if cab_new:
@@ -406,6 +560,11 @@ def advance_next(state: dict) -> dict:
         if stop or state.get("game_over"):
             break
 
+    # Garante árbitro escalado para a próxima partida
+    nxt = football.get_next_fixture(state)
+    if nxt:
+        refereeing.get_or_assign_next_referee(state, nxt)
+
     if not log_msgs:
         log_msgs.append(f"Avançado até {state['date'][8:]}/{state['date'][5:7]}/{state['date'][:4]} ({days_advanced} dias).")
 
@@ -414,6 +573,7 @@ def advance_next(state: dict) -> dict:
 
 
 def _advance_pending_reform(state: dict) -> list[str]:
+    """Transita etapas passivas da Reforma Estatutária; ao chegar o dia da votação, abre sessão acionável!"""
     pr = state["politics"]["pending_reform"]
     ref = statute.get_reform(pr["id"])
     if not ref:
@@ -421,44 +581,26 @@ def _advance_pending_reform(state: dict) -> list[str]:
         return []
     notes = []
     if pr["stage"] == "comissao":
-        pr["stage"] = "cd"
-        pr["days_left"] = 14
-        msg = f"Comissão Legislativa emitiu parecer favorável a '{ref['title']}' (Art. 145 §3º). CD convocado em 14 dias."
+        pr["stage"] = "cd_wait"
+        pr["days_left"] = 10
+        pr["awaiting_action"] = False
+        msg = f"Comissão Legislativa emitiu parecer favorável a '{ref['title']}' (Art. 145 §3º). Plenário do CD convocado em 10 dias."
         notes.append(msg)
         add_news(state, "Estatuto", msg)
-    elif pr["stage"] == "cd":
-        merit = (state["metrics"]["governanca"] - 55) * 0.25
-        res = politics.simulate_cd_vote(
-            state, f"Reforma Estatutária: {ref['title']} ({ref['artigo']})",
-            quorum_type=ref["quorum_cd"], faction_weights=ref["faction_weights"], merit_bonus=merit,
-        )
-        if res["approved"]:
-            if ref["needs_age"]:
-                pr["stage"] = "age"
-                pr["days_left"] = 21
-                pr["cd_result"] = res
-                msg = f"Reforma '{ref['title']}' APROVADA no CD ({res['yes']} x {res['no']})! AGE convocada em 21 dias."
-                notes.append(msg)
-                add_news(state, "Estatuto", msg)
-            else:
-                eff = statute.apply_reform(state, ref["id"])
-                state["politics"]["pending_reform"] = None
-                notes.extend(eff)
-        else:
-            state["politics"]["pending_reform"] = None
-            msg = f"Reforma '{ref['title']}' REPROVADA no CD ({res['yes']} votos; necessários {res['needed']})."
-            notes.append(msg)
-            add_news(state, "Estatuto", msg)
-    elif pr["stage"] == "age":
-        age = politics.simulate_age_vote(state, f"AGE — Reforma Estatutária: {ref['title']}", base_support=ref["age_base_support"])
-        state["politics"]["pending_reform"] = None
-        if age["approved"]:
-            eff = statute.apply_reform(state, ref["id"])
-            msg = f"Assembleia Geral APROVOU '{ref['title']}' ({age['yes']} x {age['no']})! Registrado em cartório."
-            notes.append(msg); notes.extend(eff); add_news(state, "Estatuto", msg)
-        else:
-            msg = f"Assembleia Geral REJEITOU '{ref['title']}' ({age['yes']} x {age['no']})."
-            notes.append(msg); add_news(state, "Estatuto", msg)
+    elif pr["stage"] in ("cd_wait", "cd"):
+        pr["stage"] = "cd_session"
+        pr["days_left"] = 0
+        pr["awaiting_action"] = True
+        msg = f"SESSÃO CONVOCADA NO CD (260): '{ref['title']}' pronta para votação nominal em Estatuto & Reformas!"
+        notes.append(msg)
+        add_news(state, "Estatuto", msg)
+    elif pr["stage"] in ("age_wait", "age"):
+        pr["stage"] = "age_session"
+        pr["days_left"] = 0
+        pr["awaiting_action"] = True
+        msg = f"ASSEMBLEIA GERAL (AGE) ABERTA: realize a votação final de '{ref['title']}' em Estatuto & Reformas!"
+        notes.append(msg)
+        add_news(state, "Estatuto", msg)
     return notes
 
 
@@ -475,17 +617,16 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
     cf_net = round(dre_sum["cf_net"], 1)
     debt_end = finance.total_debt(fin)
 
-    # 1. Arquiva a temporada completa (todas as 4 competições + tabelas + chaves + finanças)
+    # 1. Arquiva a temporada completa (todas as competições, Séries A/B/C/D, ambas Continentais + finanças)
     snap = football.archive_current_season(state, net, debt_end)
 
-    # 1b. Ajuste dinâmico de rating de crédito (Spread de Risco) conforme resultado da DRE anual
     sp = fin["macro"]["spread_risco_anual"]
     if net < -15.0:
         fin["macro"]["spread_risco_anual"] = round(min(8.5, sp + 0.35), 2)
     elif net > 10.0:
         fin["macro"]["spread_risco_anual"] = round(max(4.0, sp - 0.30), 2)
 
-    # 2. Encerra contratos vencidos e aplica reajuste anual pelo IPCA nos patrocínios vigentes
+    # 2. Encerra contratos vencidos e aplica reajuste IPCA
     exp_notes = commercial.expire_contracts_year_end(state, old_year)
     for en in exp_notes:
         notes.append(en)
@@ -495,7 +636,7 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
         notes.append(ipca_note)
         add_news(state, "Comercial", ipca_note)
 
-    # 3. Prepara prestação de contas para março (Regime de Competência — DRE)
+    # 3. Prestação de contas para março
     aud = (
         "Sem ressalvas"
         if state["metrics"]["governanca"] >= 60 and fin["salary_delay_months"] == 0 and fin.get("cnd_valid", True)
@@ -508,7 +649,7 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
         "ca_parecer": "Favorável" if net >= -40 else "Com recomendações", "voted": False,
     }
 
-    # 4. Aplica orçamento aprovado no CD ou prorroga o anterior corrigido pelo IPCA (Art. 135)
+    # 4. Aplica orçamento aprovado ou prorroga pelo IPCA (Art. 135)
     if fin.get("next_budget"):
         fin["budget"] = fin.pop("next_budget")
         notes.append(f"Orçamento {new_year} aprovado pelo Conselho Deliberativo entrou em vigor!")
@@ -532,7 +673,7 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
     fin["cf_ytd"] = finance._empty_cf()
     fin["budget_targets"]["budget_hole"] = 0.0
 
-    # 5. Atualiza clubes da Série A (acesso/rebaixamento dos outros 4 clubes) e classifica continental
+    # 5. Pirâmide Nacional Real: acessos e rebaixamentos A <-> B <-> C <-> D + rotação regional!
     pos = snap["brasileirao"]["spfc_pos"]
     titles_year = sum(1 for t in fb["titles"] if str(old_year) in t)
     continental = "Libertadores" if (pos <= 6 or any("Copa do Brasil" in t or "Sul-Americana" in t or "Libertadores" in t for t in fb["titles"] if str(old_year) in t)) else "Sul-Americana"
@@ -540,18 +681,21 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
     notes.append(rel_note)
     add_news(state, "Comercial", rel_note)
 
-    sa_pool = deepcopy(fb.get("serie_a_pool", data.SERIE_A))
-    releg = [t for t in snap["brasileirao"]["relegated"] if t != "São Paulo"]
-    for t in releg:
-        sa_pool.pop(t, None)
-    b_cands = [t for t in data.SERIE_B.keys() if t not in sa_pool]
-    random.shuffle(b_cands)
-    for t in b_cands[:len(releg)]:
-        sa_pool[t] = data.SERIE_B[t]
-    fb["serie_a_pool"] = sa_pool
+    pyr_res = competitions_pyramid.resolve_year_end_pyramid_transitions(state, football.sort_table)
+    if pyr_res.get("serie_b_promoted"):
+        p_txt = f"Pirâmide Nacional {old_year}: Subiram à Série A: {', '.join(pyr_res['serie_b_promoted'][:4])} | À Série B: {', '.join(pyr_res['serie_c_promoted'][:4])}."
+        notes.append(p_txt)
+        add_news(state, "Competições", p_txt)
 
     state["season"] = new_year
-    fb["competitions"] = football.create_season_competitions(new_year, continental=continental, serie_a_clubs=sa_pool)
+    fb["competitions"] = football.create_season_competitions(
+        new_year,
+        continental=continental,
+        serie_a_clubs=fb["serie_a_pool"],
+        serie_b_clubs=fb["serie_b_pool"],
+        serie_c_clubs=fb["serie_c_pool"],
+        serie_d_clubs=fb["serie_d_pool"],
+    )
     football.reset_season_match_counters(state)
     fb["position_history"] = []
     fb["yellow_cards"] = 0
@@ -562,6 +706,21 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
         c["age"] += 1
     for y in fb["cotia_academy"]:
         y["age"] = min(20, y["age"] + 1)
+    # Retorno de atletas emprestados ao fim da temporada
+    returned_loans = []
+    still_loaned = []
+    for lp in fb.get("loaned_out", []):
+        if int(lp.get("return_season", new_year)) <= new_year:
+            lp.pop("loaned_to", None)
+            lp.pop("return_season", None)
+            lp["morale"] = 74
+            fb["squad"].append(lp)
+            returned_loans.append(lp["name"])
+        else:
+            still_loaned.append(lp)
+    fb["loaned_out"] = still_loaned
+    if returned_loans:
+        notes.append(f"Retorno de empréstimo: {', '.join(returned_loans)} reintegrado(s) ao elenco.")
     for p in fb["squad"]:
         p["age"] += 1
         p["goals"] = 0; p["assists"] = 0; p["apps"] = 0; p["fitness"] = 95
@@ -737,10 +896,129 @@ def action_propose_reform(state: dict, reform_id: str) -> tuple[bool, str]:
             return False, "Pré-requisito: concluir o Estudo de Viabilidade de SAF (Art. 170)."
         if req != "estudo_saf" and req not in st["reformas_aprovadas"]:
             return False, f"Pré-requisito não cumprido: aprove antes '{req}'."
-    pol["pending_reform"] = {"id": reform_id, "stage": "comissao", "days_left": 14, "cd_result": None}
-    msg = f"Reforma Estatutária '{ref['title']}' protocolada (Art. 145 'c'). Enviada à Comissão Legislativa."
+    pol["pending_reform"] = {
+        "id": reform_id,
+        "title": ref["title"],
+        "stage": "comissao",
+        "days_left": 14,
+        "awaiting_action": False,
+        "cd_result": None,
+    }
+    msg = (
+        f"Reforma Estatutária '{ref['title']}' protocolada (Art. 145 'c'). "
+        "Enviada à Comissão Legislativa (etapa passiva de 14 dias — avance o calendário normalmente)."
+    )
     add_news(state, "Estatuto", msg); save_game(state)
     return True, msg
+
+
+def action_execute_reform_vote(state: dict) -> tuple[bool, list[str], dict | None]:
+    """Executa a sessão de votação acionável (Plenário do CD 260 ou AGE) da Reforma Estatutária."""
+    pol = state["politics"]
+    pr = pol.get("pending_reform")
+    if not pr:
+        return False, ["Não há reforma estatutária em tramitação."], None
+    ref = statute.get_reform(pr["id"])
+    if not ref:
+        pol["pending_reform"] = None
+        save_game(state)
+        return False, ["Reforma não encontrada — pendência limpa automaticamente."], None
+
+    stage = pr.get("stage")
+    if stage in ("cd_session", "cd"):
+        merit = (state["metrics"]["governanca"] - 55) * 0.25
+        res = politics.simulate_cd_vote(
+            state,
+            f"Reforma Estatutária: {ref['title']} ({ref['artigo']})",
+            quorum_type=ref["quorum_cd"],
+            faction_weights=ref["faction_weights"],
+            merit_bonus=merit,
+        )
+        pr["cd_result"] = res
+        notes = [
+            f"Plenário do CD (260): '{ref['title']}' — {res['yes']} Sim × {res['no']} Não "
+            f"({res['abstain']} Abstenções • Quórum exigido: {res['needed']})."
+        ]
+        if res["approved"]:
+            if ref.get("needs_age", True):
+                pr["stage"] = "age_wait"
+                pr["days_left"] = 10
+                pr["awaiting_action"] = False
+                m2 = f"APROVADA no Conselho Deliberativo! Assembleia Geral Extraordinária (AGE) convocada em 10 dias."
+                notes.append(m2)
+                add_news(state, "Estatuto", f"{notes[0]} {m2}")
+            else:
+                eff_notes = statute.apply_reform(state, ref["id"])
+                pol["pending_reform"] = None
+                notes.append(f"REFORMA PROMULGADA! '{ref['title']}' já está em vigor no Estatuto Social.")
+                notes.extend(eff_notes)
+                add_news(state, "Estatuto", " ".join(notes))
+        else:
+            pol["pending_reform"] = None
+            m2 = f"REJEITADA no Conselho Deliberativo ({res['yes']} de {res['needed']} votos necessários). Reforma arquivada."
+            notes.append(m2)
+            add_news(state, "Estatuto", f"{notes[0]} {m2}")
+        save_game(state)
+        return True, notes, res
+
+    if stage in ("age_session", "age"):
+        res = politics.simulate_age_vote(
+            state,
+            f"AGE — Ratificação: {ref['title']} ({ref['artigo']})",
+            base_support=float(ref.get("age_base_support", 55)),
+        )
+        notes = [f"Assembleia Geral (AGE): '{ref['title']}' — {res['yes']} Sim × {res['no']} Não."]
+        if res["approved"]:
+            eff_notes = statute.apply_reform(state, ref["id"])
+            pol["pending_reform"] = None
+            notes.append(f"REFORMA RATIFICADA E PROMULGADA! '{ref['title']}' agora vigora no Estatuto.")
+            notes.extend(eff_notes)
+            add_news(state, "Estatuto", " ".join(notes))
+        else:
+            pol["pending_reform"] = None
+            m2 = "Rejeitada na Assembleia Geral de Associados — reforma arquivada."
+            notes.append(m2)
+            add_news(state, "Estatuto", f"{notes[0]} {m2}")
+        save_game(state)
+        return True, notes, res
+
+    # Etapa ainda passiva — libera awaiting_action para impedir qualquer soft-lock
+    pr["awaiting_action"] = False
+    save_game(state)
+    return False, [f"A reforma '{ref['title']}' ainda está na etapa passiva ({stage}, {pr.get('days_left', 0)} dia(s)). Avance o calendário normalmente."], None
+
+
+def action_withdraw_reform(state: dict) -> tuple[bool, str]:
+    pol = state["politics"]
+    pr = pol.get("pending_reform")
+    if not pr:
+        return False, "Não há reforma estatutária em tramitação para retirar."
+    title = pr.get("title", pr["id"])
+    pol["pending_reform"] = None
+    msg = f"Tramitação da reforma '{title}' retirada de pauta pela Presidência."
+    add_news(state, "Estatuto", msg); save_game(state)
+    return True, msg
+
+
+def action_release_stale_blocking(state: dict) -> tuple[bool, str]:
+    """Trava de segurança anti-soft-lock: libera qualquer pendência sem ação válida disponível."""
+    released = []
+    pr = state.get("politics", {}).get("pending_reform")
+    if pr and pr.get("stage") not in ("cd_session", "age_session") and pr.get("awaiting_action"):
+        pr["awaiting_action"] = False
+        released.append(f"etapa passiva da reforma '{pr.get('title', pr['id'])}'")
+    cab = state.get("cabinet", {}).get("active")
+    if cab and not cab.get("options"):
+        state["cabinet"]["active"] = None
+        released.append("evento de gabinete sem opções")
+    ev = state.get("active_event")
+    if ev and not ev.get("choices"):
+        state["active_event"] = None
+        released.append("deliberação sem escolhas")
+    save_game(state)
+    if released:
+        return True, f"Trava anti-soft-lock acionada: pendência liberada ({', '.join(released)})."
+    return True, "Nenhuma pendência travada detectada; calendário liberado."
 
 
 def action_submit_annual_budget(state: dict, areas: dict, sales_target: float) -> tuple[bool, list[str]]:
@@ -800,7 +1078,7 @@ def action_hire_scout_chief(state: dict, chief_name: str) -> tuple[bool, str]:
 
 
 def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
-    """Contrata atleta listado exclusivamente no relatório mensal do Departamento de Scout."""
+    """Contrata atleta listado no relatório mensal do Scout (Pedidos do Treinador OU Oportunidades de Mercado)."""
     fb = state["football"]
     fin = state["finance"]
     if fin.get("transfer_ban"):
@@ -809,8 +1087,9 @@ def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
             "da Cesta Operacional/Trabalhista na aba Finanças."
         )
 
-    report = fb["scout"]["report"]
-    target = next((m for m in report if m["id"] == player_id), None)
+    report = fb["scout"].get("report", [])
+    opps = fb["scout"].get("opportunities", [])
+    target = next((m for m in report if m["id"] == player_id), None) or next((m for m in opps if m["id"] == player_id), None)
     if not target:
         return False, "Este atleta não está no relatório atual do Departamento de Scout."
 
@@ -878,6 +1157,7 @@ def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
     # Ativo Intangível: custo de aquisição (compra + luvas) amortizado linearmente em 36 meses (3 anos)
     acq_cost = round(fee + luvas, 2)
     fb["scout"]["report"] = [m for m in report if m["id"] != player_id]
+    fb["scout"]["opportunities"] = [m for m in opps if m["id"] != player_id]
     new_p = {
         "id": target["id"], "name": target["name"], "pos": target["pos"], "age": target["age"],
         "ovr": target["ovr"], "pot": target["pot"], "salary": target["salary"],
@@ -886,6 +1166,7 @@ def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
         "book_value": acq_cost,
         "monthly_amort": round(acq_cost / 36.0, 3),
         "fitness": 92, "morale": 82, "injured": 0, "goals": 0, "assists": 0, "apps": 0, "cotia": False,
+        "transfer_listed": False, "loan_listed": False, "separated": False, "unhappy_reason": None,
     }
     fb["squad"].append(new_p)
     state["metrics"]["torcida"] = min(100, state["metrics"]["torcida"] + (4 if target["ovr"] >= 75 else 2))
@@ -893,8 +1174,9 @@ def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
     if target["ovr"] >= 75:
         fin["socio_torcedor"]["membros"] = min(160000, fin["socio_torcedor"]["membros"] + 2500)
         st_extra = " Contratação de impacto impulsionou +2.500 Sócios Torcedores!"
+    tag = " [Oportunidade de Mercado]" if target.get("kind") == "oportunidade" else ""
     msg = (
-        f"Reforço contratado: {new_p['name']} ({new_p['pos']}, OVR {new_p['ovr']}) — "
+        f"Reforço contratado{tag}: {new_p['name']} ({new_p['pos']}, OVR {new_p['ovr']}/POT {new_p['pot']}) — "
         f"Intangível R$ {acq_cost:.1f} mi (amort. R$ {new_p['monthly_amort']:.2f} mi/mês) • "
         f"Comissão agente R$ {comm:.1f} mi • Saída à vista R$ {total_upfront:.1f} mi.{st_extra}"
     )
@@ -914,6 +1196,30 @@ def action_respond_offer(state: dict, offer_id: int, accept: bool) -> tuple[bool
         return True, f"Proposta do {off['buyer']} por {off['player_name']} recusada."
 
     pl = next((p for p in fb["squad"] if p["id"] == off["player_id"]), None)
+    if off.get("offer_type") == "loan":
+        if not pl:
+            return False, "Atleta não encontrado no elenco."
+        fee = round(float(off.get("upfront", off.get("amount", 0.5))), 2)
+        fin["cash"] = round(fin["cash"] + fee, 2)
+        fin["cf_ytd"]["entradas_vendas_vista"] = round(fin["cf_ytd"]["entradas_vendas_vista"] + fee, 2)
+        fin["dre_ytd"]["venda_atletas_bruta"] = round(fin["dre_ytd"]["venda_atletas_bruta"] + fee, 2)
+        fin["dre_ytd"]["venda_atletas_lucro"] = round(fin["dre_ytd"]["venda_atletas_lucro"] + fee, 2)
+        fin["ytd_rev"]["Venda de atletas"] = round(fin["ytd_rev"].get("Venda de atletas", 0.0) + fee, 2)
+        pl_copy = deepcopy(pl)
+        pl_copy["loan_listed"] = False
+        pl_copy["transfer_listed"] = False
+        pl_copy["separated"] = False
+        pl_copy["loaned_to"] = off["buyer"]
+        pl_copy["return_season"] = state["season"] + 1
+        fb.setdefault("loaned_out", []).append(pl_copy)
+        fb["squad"] = [p for p in fb["squad"] if p["id"] != off["player_id"]]
+        msg = (
+            f"Empréstimo fechado: {off['player_name']} cedido ao {off['buyer']} até o fim da temporada "
+            f"(taxa à vista R$ {fee:.1f} mi • {off.get('salary_cov_pct', 90)}% do salário aliviado da folha)."
+        )
+        add_news(state, "Mercado", msg); save_game(state)
+        return True, msg
+
     book_val = round(float(pl.get("book_value", 0.0)), 2) if pl else 0.0
     is_cotia = bool(pl.get("cotia", False)) if pl else False
     fb["squad"] = [p for p in fb["squad"] if p["id"] != off["player_id"]]
@@ -1168,5 +1474,147 @@ def action_defer_cabinet_event(state: dict) -> tuple[bool, str]:
     ev["deferred"] = True
     save_game(state)
     return True, f"Dilema '{ev['title']}' movido para a fila de pendências (prazo restante: {ev.get('days_left', 1)} dia(s))."
+
+
+# ---------------------------------------------------------------- Ações v7: Arbitragem, Elenco, DM, Técnicos, Scout, Infraestrutura e Cotia
+def action_complain_referee(state: dict, match_ref_id: str, request_veto: bool = False) -> tuple[bool, str]:
+    ok, msg = refereeing.file_cbf_complaint(state, match_ref_id, request_veto=request_veto)
+    if ok:
+        add_news(state, "Arbitragem", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_toggle_player_flag(state: dict, player_id: int, flag: str) -> tuple[bool, str]:
+    ok, msg = football.toggle_player_flag(state, player_id, flag)
+    if ok:
+        add_news(state, "Elenco", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_terminate_unilateral(state: dict, player_id: int) -> tuple[bool, str]:
+    ok, msg = football.terminate_player_unilateral(state, player_id)
+    if ok:
+        add_news(state, "Elenco", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_start_friendly_termination(state: dict, player_id: int) -> tuple[bool, str]:
+    ok, msg = football.start_friendly_termination(state, player_id)
+    if ok:
+        save_game(state)
+    return ok, msg
+
+
+def action_confirm_friendly_termination(state: dict, confirm: bool) -> tuple[bool, str]:
+    ok, msg = football.confirm_friendly_termination(state, confirm)
+    if ok and confirm:
+        add_news(state, "Elenco", msg)
+    save_game(state)
+    return ok, msg
+
+
+def action_hire_medical_chief(state: dict, chief_name: str) -> tuple[bool, str]:
+    ok, msg = football.hire_medical_chief(state, chief_name)
+    if ok:
+        add_news(state, "DM", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_start_coach_negotiation(state: dict, coach_name: str) -> tuple[bool, str]:
+    ok, msg = coaches.start_coach_negotiation(state, coach_name)
+    if ok:
+        save_game(state)
+    else:
+        add_news(state, "Mercado", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_counter_coach_negotiation(state: dict, salary_offer: float, years_offer: int, accept_promises: bool) -> tuple[bool, str]:
+    ok, msg = coaches.counter_coach_negotiation(state, salary_offer, years_offer, accept_promises)
+    save_game(state)
+    return ok, msg
+
+
+def action_finalize_coach_negotiation(state: dict) -> tuple[bool, str]:
+    ok, msg = coaches.finalize_coach_negotiation(state)
+    if ok:
+        football.refresh_monthly_scout_report(state)
+        add_news(state, "Futebol", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_cancel_coach_negotiation(state: dict) -> tuple[bool, str]:
+    ok, msg = coaches.cancel_coach_negotiation(state)
+    save_game(state)
+    return ok, msg
+
+
+def action_hire_scout_member(state: dict, member_id: str) -> tuple[bool, str]:
+    ok, msg = scout_system.hire_scout_member(state, member_id)
+    if ok:
+        football.refresh_monthly_scout_report(state)
+        add_news(state, "Scout", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_fire_scout_member(state: dict, member_id: str) -> tuple[bool, str]:
+    ok, msg = scout_system.fire_scout_member(state, member_id)
+    if ok:
+        football.refresh_monthly_scout_report(state)
+        add_news(state, "Scout", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_update_club_plan(state: dict, play_style_focus: str, age_profile: str, market_focus: str) -> tuple[bool, str]:
+    ok, msg = scout_system.update_club_plan(state, play_style_focus, age_profile, market_focus)
+    if ok:
+        football.refresh_monthly_scout_report(state)
+        add_news(state, "Scout", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_start_infra_project(state: dict, project_id: str) -> tuple[bool, list[str], dict | None]:
+    prev_vote_id = state.get("politics", {}).get("last_cd_vote_id")
+    ok, msgs = infrastructure.start_infrastructure_project(state, project_id)
+    for m in msgs:
+        add_news(state, "Infraestrutura", m)
+    save_game(state)
+    new_vote_id = state.get("politics", {}).get("last_cd_vote_id")
+    vote_res = state["politics"].get("last_cd_vote") if (new_vote_id and new_vote_id != prev_vote_id) else None
+    return ok, msgs, vote_res
+
+
+def action_maintain_infra(state: dict, asset_id: str) -> tuple[bool, str]:
+    ok, msg = infrastructure.perform_preventive_maintenance(state, asset_id)
+    if ok:
+        add_news(state, "Infraestrutura", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_set_youth_directive(state: dict, mode: str) -> tuple[bool, str]:
+    ok, msg = football.set_youth_directive(state, mode)
+    if ok:
+        add_news(state, "Cotia", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_renew_cotia_contract(state: dict, youth_id: int) -> tuple[bool, str]:
+    ok, msg = football.renew_cotia_contract(state, youth_id)
+    if ok:
+        add_news(state, "Cotia", msg)
+        save_game(state)
+    return ok, msg
+
 
 

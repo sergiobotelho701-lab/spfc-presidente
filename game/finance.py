@@ -845,11 +845,18 @@ def process_month_close(state: dict) -> dict:
     streak = state["football"].get("streak", 0)
     bicho = round(min(1.8, max(0.0, streak * 0.35)), 2) if unpaid_folha == 0 else 0.0
 
-    scout_sal = state["football"]["scout"]["chief"]["salary"]
-    c_oper = round(fin["budget"]["Operação do futebol"] / 12.0 + scout_sal, 2)
+    scout_staff = state["football"].get("scout", {}).get("staff")
+    if scout_staff:
+        scout_sal = round(sum(float(m.get("salary", 0.0)) for m in scout_staff), 2)
+    else:
+        scout_sal = state["football"]["scout"]["chief"]["salary"]
+    dm_sal = float((state["football"].get("medical") or {}).get("chief", {}).get("salary", 0.06))
+    c_oper = round(fin["budget"]["Operação do futebol"] / 12.0 + scout_sal + dm_sal, 2)
     c_base = round(fin["budget"]["Categorias de base"] / 12.0, 2)
     c_social = round(fin["budget"]["Clube social (custeio)"] / 12.0, 2)
-    c_estadio = round(fin["budget"]["Estádio"] / 12.0, 2)
+    infra_assets = (state.get("infrastructure") or {}).get("assets", {})
+    infra_maint_delta = round(max(-1.0, sum(float(a.get("monthly_maint", 0.0)) for a in infra_assets.values()) - 8.7), 2) if infra_assets else 0.0
+    c_estadio = round(max(1.5, fin["budget"]["Estádio"] / 12.0 + infra_maint_delta), 2)
     exec_sal = sum(e["salary"] for e in pol["executives"])
     indep_sal = sum(m.get("remuneracao", 0.0) for m in pol["ca_members"] if m.get("independente"))
     cab_mc = float(fin.get("cabinet_monthly_cost_delta", 0.0))

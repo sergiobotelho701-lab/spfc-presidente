@@ -1286,22 +1286,75 @@ input[type="range"] { accent-color: var(--red); cursor: pointer; }
 .parl-tt-row { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; color: #d8cfd7; padding: 1.5px 0; }
 .parl-tt-row b { color: #fff; }
 
-/* Modal de Eventos de Gabinete (Dilemas Estratégicos v6) */
-.cabinet-modal-card {
-  width: min(760px, 94vw) !important;
-  max-height: 88vh;
-  overflow-y: auto;
-  padding: 18px 20px !important;
-  border: 1px solid #59353c !important;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.82);
+/* ==========================================================================
+   V7: DOSSIÊ PRESIDENCIAL (EVENTOS DE GABINETE — REQUISITO 12),
+       HIPERCONECTIVIDADE FM, RELATÓRIO DE PARTIDA, HEMICICLO DE VOTAÇÃO,
+       INFRAESTRUTURA, SCOUT MULTIDISCIPLINAR, ARBITRAGEM & DM
+   ========================================================================== */
+
+/* Scrollbar dark minimalista para todos os modais e painéis v7 */
+.dark-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #4c3d49 #141014;
 }
-.cab-meta-row {
+.dark-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.dark-scroll::-webkit-scrollbar-track { background: #141014; border-radius: 3px; }
+.dark-scroll::-webkit-scrollbar-thumb { background: #4c3d49; border-radius: 3px; }
+.dark-scroll::-webkit-scrollbar-thumb:hover { background: #6d5568; }
+
+/* Modal Evento de Gabinete — Dossiê Presidencial (Desktop-first horizontal 2–3 cols) */
+.cabinet-modal-card {
+  width: min(1020px, 95vw) !important;
+  max-width: none !important;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 !important;
+  background: #171317 !important;
+  border: 1px solid #443541 !important;
+  border-radius: 7px !important;
+  box-shadow: 0 24px 68px rgba(0, 0, 0, 0.86);
+}
+.cab-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
+  gap: 12px;
+  padding: 11px 18px;
+  background: #1f191f;
+  border-bottom: 1px solid #352a33;
+  flex-shrink: 0;
+}
+.cab-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cab-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.cab-sender {
+  font-size: 12px;
+  color: #b7acb5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cab-sep-dot { color: #5c4e59; }
+.cab-deadline {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e6c086;
+  background: rgba(245, 166, 35, 0.12);
+  border: 1px solid rgba(245, 166, 35, 0.36);
+  padding: 2px 8px;
+  border-radius: 3px;
+  white-space: nowrap;
 }
 .cab-cat-pill {
   font-family: var(--font-disp);
@@ -1311,7 +1364,8 @@ input[type="range"] { accent-color: var(--red); cursor: pointer; }
   text-transform: uppercase;
   padding: 2px 8px;
   border-radius: 3px;
-  background: rgba(217, 30, 42, 0.22);
+  white-space: nowrap;
+  background: rgba(217, 30, 42, 0.20);
   border: 1px solid rgba(217, 30, 42, 0.55);
   color: #ff9ea5;
 }
@@ -1320,52 +1374,453 @@ input[type="range"] { accent-color: var(--red); cursor: pointer; }
 .cab-cat-pill.FUTEBOL  { background: rgba(56, 193, 114, 0.18); border-color: rgba(56, 193, 114, 0.55); color: #86efac; }
 .cab-cat-pill.COMERCIAL{ background: rgba(59, 130, 246, 0.20); border-color: rgba(96, 165, 250, 0.55); color: #93c5fd; }
 .cab-cat-pill.IMPRENSA { background: rgba(236, 72, 153, 0.18); border-color: rgba(244, 114, 182, 0.55); color: #f9a8d4; }
-.cab-briefing {
-  font-size: 13px;
-  line-height: 1.55;
-  color: #ece6eb;
-  background: var(--bg-panel-deep);
-  border-left: 3px solid var(--red);
-  padding: 10px 12px;
-  border-radius: 3px;
-  margin-bottom: 14px;
+
+.cab-scroll-body {
+  padding: 14px 18px 14px;
+  overflow-y: auto;
+  flex: 1 1 auto;
 }
-.cab-options-list {
+.cab-exec-header {
+  border-left: 3px solid var(--red);
+  padding: 6px 12px;
+  background: #131013;
+  border-radius: 0 4px 4px 0;
+  margin-bottom: 13px;
+}
+.cab-exec-header.FINANCAS  { border-left-color: #f59e0b; }
+.cab-exec-header.POLITICA  { border-left-color: #818cf8; }
+.cab-exec-header.FUTEBOL   { border-left-color: #38c172; }
+.cab-exec-header.COMERCIAL { border-left-color: #60a5fa; }
+.cab-exec-header.IMPRENSA  { border-left-color: #f472b6; }
+.cab-exec-title {
+  font-family: var(--font-disp);
+  font-size: 19px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  margin: 0 0 4px 0;
+}
+.cab-exec-briefing {
+  font-size: 12.2px;
+  line-height: 1.48;
+  color: #d6ced5;
+  margin: 0;
+}
+
+.cab-options-grid {
+  display: grid;
+  gap: 12px;
+  align-items: stretch;
+}
+.cab-options-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cab-options-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.cab-option-card {
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-.cab-option-card {
-  background: #1b161b;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 11px 13px;
+  justify-content: space-between;
+  background: #1d181e;
+  border: 1px solid #352b34;
+  border-radius: 6px;
+  padding: 12px 13px;
   text-align: left;
   color: inherit;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
 }
 .cab-option-card:hover {
-  border-color: var(--red);
-  background: #231b22;
-  transform: translateY(-1px);
+  border-color: #7c5c69;
+  background: #231d24;
 }
-.cab-opt-title { font-size: 13.5px; font-weight: 700; color: #fff; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.cab-opt-summary { font-size: 12px; color: #cfc7ce; line-height: 1.42; margin-bottom: 6px; }
-.cab-advisor { font-size: 11.5px; color: #a79ea6; font-style: italic; padding-left: 8px; border-left: 2px solid #493b47; margin-bottom: 8px; }
-.cab-tradeoffs { display: flex; flex-wrap: wrap; gap: 5px; }
+.cab-option-card.selected {
+  border-color: #e53935;
+  background: #261b20;
+  box-shadow: 0 0 0 1px rgba(229, 57, 53, 0.55), 0 8px 22px rgba(217, 30, 42, 0.18);
+}
+
+.cab-blk-head {
+  padding-bottom: 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.cab-opt-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.cab-opt-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1.25;
+}
+.cab-radio {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid #6a5b67;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.cab-option-card.selected .cab-radio {
+  border-color: #e53935;
+  background: #e53935;
+}
+.cab-option-card.selected .cab-radio::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+}
+.cab-opt-summary {
+  font-size: 11.7px;
+  color: #cfc7ce;
+  line-height: 1.42;
+}
+
+.cab-blk-advisor {
+  margin: 9px 0;
+  padding: 7px 9px;
+  background: rgba(0, 0, 0, 0.24);
+  border-left: 2px solid #594957;
+  border-radius: 0 4px 4px 0;
+  font-size: 11.2px;
+  line-height: 1.4;
+  color: #b5abb3;
+}
+.cab-advisor-tag {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8f828d;
+  margin-bottom: 2px;
+}
+
+.cab-blk-tradeoffs {
+  padding: 8px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  flex: 1 1 auto;
+}
+.cab-to-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
 .cab-chip {
+  font-size: 10.6px;
+  font-weight: 700;
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: #272128;
+  color: #d9d1d8;
+  border: 1px solid #3c323b;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.25;
+}
+.cab-chip.pos  { background: rgba(34, 197, 94, 0.12);  border-color: rgba(34, 197, 94, 0.36);  color: #86efac; }
+.cab-chip.neg  { background: rgba(239, 68, 68, 0.13);  border-color: rgba(239, 68, 68, 0.40);  color: #fca5a5; }
+.cab-chip.warn { background: rgba(245, 158, 11, 0.13); border-color: rgba(245, 158, 11, 0.40); color: #fcd34d; }
+
+.cab-blk-foot {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cab-future-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #d4b077;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  cursor: help;
+}
+.cab-select-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9e919c;
+  margin-left: auto;
+}
+.cab-option-card.selected .cab-select-lbl { color: #ff9fa6; }
+
+.cab-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 18px;
+  background: #1f191f;
+  border-top: 1px solid #352a33;
+  flex-shrink: 0;
+}
+.cab-footer-hint { font-size: 11.5px; color: #a79da5; }
+
+/* Modais Reutilizáveis v7 (Clube, Relatório de Partida, Atleta, Votação, Treinador) */
+.fm-wide-modal {
+  width: min(940px, 95vw) !important;
+  max-width: none !important;
+  max-height: 89vh;
+  overflow-y: auto;
+  padding: 16px 18px !important;
+  scrollbar-width: thin;
+  scrollbar-color: #4b3d48 #181318;
+}
+.fm-med-modal {
+  width: min(680px, 94vw) !important;
+  max-width: none !important;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 16px 18px !important;
+  scrollbar-width: thin;
+  scrollbar-color: #4b3d48 #181318;
+}
+.fm-wide-modal::-webkit-scrollbar,
+.fm-med-modal::-webkit-scrollbar {
+  width: 6px;
+}
+.fm-wide-modal::-webkit-scrollbar-track,
+.fm-med-modal::-webkit-scrollbar-track {
+  background: #161217;
+}
+.fm-wide-modal::-webkit-scrollbar-thumb,
+.fm-med-modal::-webkit-scrollbar-thumb {
+  background: #4b3d48;
+  border-radius: 3px;
+}
+.fm-wide-modal::-webkit-scrollbar-thumb:hover,
+.fm-med-modal::-webkit-scrollbar-thumb:hover {
+  background: #6a5666;
+}
+
+/* Hiperconectividade FM: Links Clicáveis para Clubes, Competições e Placares */
+.fm-link {
+  color: inherit;
+  cursor: pointer;
+  border-bottom: 1px dashed transparent;
+  transition: color 0.12s, border-color 0.12s;
+}
+.fm-link:hover {
+  color: #ff9ea5 !important;
+  border-bottom-color: rgba(255, 158, 165, 0.7);
+}
+.fm-comp-link {
+  color: #f4d2d5;
+  cursor: pointer;
+  border-bottom: 1px dotted rgba(244, 210, 213, 0.45);
+  transition: color 0.12s, border-color 0.12s;
+}
+.fm-comp-link:hover { color: #fff; border-bottom-color: #fff; }
+.fm-score-link {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-weight: 700;
+  transition: background 0.12s, border-color 0.12s;
+}
+.fm-score-link:hover {
+  background: rgba(217, 30, 42, 0.25);
+  border-color: rgba(217, 30, 42, 0.6);
+}
+
+/* Relatório Completo de Partida (Estatísticas, Notas e Linha do Tempo) */
+.mr-stat-row {
+  display: grid;
+  grid-template-columns: 52px 1fr 125px 1fr 52px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+  font-size: 11.5px;
+}
+.mr-bar-track {
+  height: 7px;
+  background: #171317;
+  border-radius: 4px;
+  overflow: hidden;
+  display: flex;
+}
+.mr-bar-track.left { justify-content: flex-end; }
+.mr-bar-fill.home { background: var(--red); }
+.mr-bar-fill.away { background: #60a5fa; }
+.mr-rating-pill {
+  display: inline-block;
+  min-width: 34px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+.mr-rating-pill.elite { background: rgba(34, 197, 94, 0.25); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.5); }
+.mr-rating-pill.good  { background: rgba(59, 130, 246, 0.22); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45); }
+.mr-rating-pill.avg   { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.42); }
+.mr-rating-pill.low   { background: rgba(239, 68, 68, 0.20); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+.mr-timeline-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11.8px;
+}
+.mr-timeline-item.ref-err {
+  background: rgba(239, 68, 68, 0.12);
+  border-left: 3px solid #ef4444;
+}
+
+/* Votação Nominal no Hemiciclo (3 Cores: Verde/Vermelho/Cinza) */
+.vote-tally-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.vote-kpi {
+  background: var(--bg-panel-deep);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 10px;
+  text-align: center;
+}
+.vote-kpi .vk-num { font-family: var(--font-disp); font-size: 24px; font-weight: 800; line-height: 1.05; }
+.vote-kpi.yes .vk-num { color: #22c55e; }
+.vote-kpi.no  .vk-num { color: #ef4444; }
+.vote-kpi.abs .vk-num { color: #94a3b8; }
+.vote-bar-stack {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #141114;
+  border: 1px solid var(--border);
+  display: flex;
+  margin: 8px 0 4px;
+}
+.vote-quorum-line {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: #fbbf24;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.85);
+}
+
+/* Infraestrutura (3 Ativos + Projetos com Barreiras) */
+.infra-asset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.infra-asset-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--red);
+  border-radius: 5px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 9px;
+}
+.infra-asset-card.ct { border-top-color: #38c172; }
+.infra-asset-card.cotia { border-top-color: #60a5fa; }
+.infra-proj-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.infra-proj-card {
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+.infra-proj-card.megaobra {
+  border-color: rgba(245, 166, 35, 0.55);
+  background: linear-gradient(180deg, rgba(245, 166, 35, 0.06) 0%, var(--bg-panel-alt) 100%);
+}
+.gate-pill {
   font-size: 10.5px;
   font-weight: 700;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 3px;
-  background: #2a232a;
-  color: #ddd;
-  border: 1px solid #3c333c;
+  display: inline-block;
+  margin: 2px 4px 2px 0;
 }
-.cab-chip.pos { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.42); color: #86efac; }
-.cab-chip.neg { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
-.cab-chip.warn { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; }
+.gate-pill.ok { background: rgba(34, 197, 94, 0.14); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.35); }
+.gate-pill.blocked { background: rgba(239, 68, 68, 0.15); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.38); }
+
+/* Scout Multidisciplinar, Oportunidades & Cauda Longa */
+.scout-staff-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.gem-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(245, 166, 35, 0.25), rgba(217, 30, 42, 0.28));
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+}
+
+/* Mensagens v7: DM Visual Card + Executivos Ativos */
+.msg-card.dm {
+  border-left-color: #14b8a6;
+  background: linear-gradient(180deg, rgba(20, 184, 166, 0.08) 0%, var(--bg-panel-alt) 100%);
+}
+.msg-card.executivo { border-left-color: #a855f7; }
+.dm-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 8px 0;
+}
+.dm-kpi-box {
+  background: var(--bg-panel-deep);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+  text-align: center;
+}
+.dm-kpi-box span { display: block; font-size: 10px; color: var(--text-dim); text-transform: uppercase; }
+.dm-kpi-box b { font-size: 14px; color: #fff; }
+
+/* Arbitragem (Geladeira / Veto) */
+.ref-geladeira { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+.ref-veto { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45); }
 
 /* Inbox Pendências Bloqueantes & Deep-Link buttons */
 .blocking-card {
@@ -1378,7 +1833,9 @@ input[type="range"] { accent-color: var(--red); cursor: pointer; }
 }
 
 @media (max-width: 1120px) {
-  .parl-layout, .com-visual-grid, .basket-grid, .fin-tabs-bar, .fin-kpi-strip, .rc-grid, .glossary-grid, .donut-layout { grid-template-columns: 1fr; }
+  .parl-layout, .com-visual-grid, .basket-grid, .fin-tabs-bar, .fin-kpi-strip, .rc-grid, .glossary-grid, .donut-layout,
+  .infra-asset-grid, .infra-proj-grid, .scout-staff-grid, .vote-tally-grid, .dm-kpi-row { grid-template-columns: 1fr; }
+  .cab-options-grid.cols-3, .cab-options-grid.cols-2 { grid-template-columns: 1fr; }
   .fin-kpi-cell { border-right: none; border-bottom: 1px solid var(--border-subtle); padding: 4px 2px; }
   .fin-kpi-cell:last-child { border-bottom: none; }
   .cal-cell { min-height: 64px; }

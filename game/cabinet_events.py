@@ -30,12 +30,15 @@ def _month_index(iso: str) -> int:
 def create_initial_cabinet_state() -> dict:
     return {
         "active": None,
+        "pending_queue": [],       # fila para semanas de alta pressão (2 a 3 decisões na mesma janela)
         "history": [],
         "cooldowns": {},           # event_id -> month_index até quando está em cooldown
         "delayed_queue": [],       # consequências futuras agendadas
         "triggered_this_month": 0,
         "month_key": "2027-01",
-        "days_since_last": 10,
+        "days_since_last": 8,
+        "pressure_regime": "normal",   # "calmaria" | "normal" | "alta_pressao"
+        "regime_days_left": 14,
     }
 
 
@@ -63,9 +66,12 @@ def evaluate_trigger(state: dict, event: dict) -> bool:
     cur_m_idx = _month_index(cur_date)
     month = int(cur_date.split("-")[1])
 
-    # Cooldown
     cd_until = cab.get("cooldowns", {}).get(event["id"], -1)
     if cur_m_idx < cd_until:
+        return False
+    # Evita duplicar evento já na fila
+    queued_ids = {q["id"] for q in cab.get("pending_queue", [])}
+    if event["id"] in queued_ids:
         return False
 
     if tr.get("minMonth") is not None and month < int(tr["minMonth"]):
@@ -114,10 +120,56 @@ def _activate_event(state: dict, ev: dict) -> dict:
     return active
 
 
-def maybe_trigger_cabinet_event(state: dict) -> dict | None:
-    """Dispara 1 a 2 eventos de gabinete por mês, ou imediatamente quando um gatilho de crise é atingido."""
+def _update_pressure_regime(state: dict) -> str:
+    """Alterna organicamente entre períodos de calmaria (sem crises) e janelas de alta pressão (2–3 decisões)."""
     cab = state.setdefault("cabinet", create_initial_cabinet_state())
-    if cab.get("active") is not None or state.get("active_event") is not None or state.get("game_over"):
+    cab.setdefault("pressure_regime", "normal")
+    cab.setdefault("regime_days_left", 14)
+
+    ilc_val = finance.compute_ilc(state["finance"])["ilc"]
+    losses = int(state["football"].get("consecutive_losses", 0))
+    opp_pct = _council_opposition_pct(state)
+    month = int(state["date"].split("-")[1])
+
+    # Gatilhos reais de crise empurram imediatamente para janela de alta pressão!
+    acute_stress = (ilc_val < 0.42) or (losses >= 2) or (opp_pct >= 46.0) or (month == 11 and state["finance"]["budget_window"].get("open"))
+    if acute_stress and cab["pressure_regime"] != "alta_pressao":
+        cab["pressure_regime"] = "alta_pressao"
+        cab["regime_days_left"] = random.randint(8, 14)
+        return "alta_pressao"
+
+    cab["regime_days_left"] = int(cab.get("regime_days_left", 10)) - 1
+    if cab["regime_days_left"] <= 0:
+        cur = cab["pressure_regime"]
+        if cur == "alta_pressao":
+            # Após tempestade, vem período orgânico de calmaria!
+            cab["pressure_regime"] = "calmaria"
+            cab["regime_days_left"] = random.randint(18, 28)
+        elif cur == "calmaria":
+            cab["pressure_regime"] = random.choices(["normal", "alta_pressao"], weights=[68, 32], k=1)[0]
+            cab["regime_days_left"] = random.randint(10, 18) if cab["pressure_regime"] == "normal" else random.randint(7, 12)
+        else:
+            cab["pressure_regime"] = random.choices(["calmaria", "alta_pressao", "normal"], weights=[45, 35, 20], k=1)[0]
+            cab["regime_days_left"] = random.randint(16, 26) if cab["pressure_regime"] == "calmaria" else random.randint(8, 13)
+    return cab["pressure_regime"]
+
+
+def maybe_trigger_cabinet_event(state: dict) -> dict | None:
+    """Ritmo orgânico v7:
+       - Períodos de calmaria: quase zero interrupções (apenas crise extrema real);
+       - Janelas de alta pressão: pode enfileirar 2 a 3 decisões na mesma semana crítica!
+    """
+    cab = state.setdefault("cabinet", create_initial_cabinet_state())
+    cab.setdefault("pending_queue", [])
+    if state.get("active_event") is not None or state.get("game_over"):
+        return None
+
+    # Se já há evento na fila de alta pressão e nenhum ativo no momento, promove o próximo!
+    if cab.get("active") is None and cab["pending_queue"]:
+        nxt = cab["pending_queue"].pop(0)
+        return _activate_event(state, nxt)
+
+    if cab.get("active") is not None:
         return None
 
     mkey = state["date"][:7]
@@ -126,38 +178,48 @@ def maybe_trigger_cabinet_event(state: dict) -> dict | None:
         cab["triggered_this_month"] = 0
 
     cab["days_since_last"] = int(cab.get("days_since_last", 0)) + 1
-    if int(cab.get("triggered_this_month", 0)) >= 2:
-        return None
+    regime = _update_pressure_regime(state)
 
     eligible = [ev for ev in CABINET_EVENTS_CATALOG if evaluate_trigger(state, ev)]
     if not eligible:
         return None
-
     crisis_cands = [ev for ev in eligible if _has_state_crisis_trigger(ev)]
-    day_of_month = int(state["date"].split("-")[2])
 
-    # 1. Gatilhos imediatos de estado crítico (se espaçado >= 5 dias do último dilema)
-    if crisis_cands and cab["days_since_last"] >= 5:
-        if random.random() < 0.42:
-            weights = [max(1, int(ev["trigger"].get("randomWeight", 10))) for ev in crisis_cands]
-            return _activate_event(state, random.choices(crisis_cands, weights=weights, k=1)[0])
+    # 1. Período de CALMARIA: respira sem crises triviais (raríssima chance < 2%/dia após 18+ dias)
+    if regime == "calmaria":
+        if cab["days_since_last"] < 18 or int(cab.get("triggered_this_month", 0)) >= 1:
+            return None
+        if random.random() > 0.025:
+            return None
+        weights = [max(1, int(ev["trigger"].get("randomWeight", 10))) for ev in eligible]
+        return _activate_event(state, random.choices(eligible, weights=weights, k=1)[0])
 
-    # 2. Cadência regular: garante 1 a 2 dilemas por mês (espaçamento mínimo de 10 dias)
-    if cab["days_since_last"] < 10:
+    # 2. Janela de ALTA PRESSÃO: surto de 2 a 3 decisões na mesma semana crítica!
+    if regime == "alta_pressao":
+        if int(cab.get("triggered_this_month", 0)) >= 4 or cab["days_since_last"] < 3:
+            return None
+        prob = 0.34 if crisis_cands else 0.22
+        if random.random() > prob:
+            return None
+        pool = crisis_cands if (crisis_cands and random.random() < 0.65) else eligible
+        weights = [max(1, int(ev["trigger"].get("randomWeight", 10))) for ev in pool]
+        first_ev = random.choices(pool, weights=weights, k=1)[0]
+        # 55% de chance de gerar uma 2ª decisão simultânea na fila desta semana crítica!
+        others = [ev for ev in eligible if ev["id"] != first_ev["id"]]
+        if others and len(cab["pending_queue"]) < 2 and random.random() < 0.55:
+            w2 = [max(1, int(ev["trigger"].get("randomWeight", 10))) for ev in others]
+            cab["pending_queue"].append(deepcopy(random.choices(others, weights=w2, k=1)[0]))
+        return _activate_event(state, first_ev)
+
+    # 3. Regime NORMAL: cadência moderada e orgânica
+    if cab["days_since_last"] < 9 or int(cab.get("triggered_this_month", 0)) >= 2:
         return None
-
-    # Probabilidade diária calibrada: se ainda não houve nenhum no mês após dia 12, aumenta chance
-    if cab["triggered_this_month"] == 0:
-        prob = 0.22 if day_of_month >= 12 else 0.11
-        if day_of_month >= 22:
-            prob = 0.45
-    else:
-        # 2º evento no mês (opcional, ~50% dos meses terão 2 dilemas)
-        prob = 0.08 if day_of_month >= 16 else 0.04
-
+    day_of_month = int(state["date"].split("-")[2])
+    prob = 0.14 if cab["triggered_this_month"] == 0 else 0.06
+    if day_of_month >= 20 and cab["triggered_this_month"] == 0:
+        prob = 0.24
     if random.random() > prob:
         return None
-
     weights = [max(1, int(ev["trigger"].get("randomWeight", 10))) for ev in eligible]
     return _activate_event(state, random.choices(eligible, weights=weights, k=1)[0])
 
