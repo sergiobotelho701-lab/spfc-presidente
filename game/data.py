@@ -1,0 +1,409 @@
+"""Dados iniciais do cenário v3: São Paulo FC (2027), conselheiros, facções com cores parlamentares,
+treinadores, clubes, propriedades comerciais (camisa/estádio) e áreas orçamentárias.
+"""
+
+START_DATE = "2027-01-04"
+FIRST_SEASON = 2027
+ENCARGOS = 1.35
+
+PRESIDENT_DEFAULT = "Marcelo Portugal Gouvêa"
+VICE_DEFAULT = "Eduardo Alfano Vieira"
+
+MESA = {
+    "presidente": "Fábio Castello Branco Mariz de Oliveira",
+    "vice": "Rafael Moreira Palma",
+    "sec1": "Fábio Giaconi de Brito Machado",
+    "sec2": "Ellen Mendes da Silva",
+}
+
+# ---------------------------------------------------------------- Nomes para geração dos 260 conselheiros
+MALE_FIRST_NAMES = [
+    "Carlos", "Roberto", "Fernando", "Eduardo", "Paulo", "Marcos", "Ricardo", "Luiz", "André", "Marcelo",
+    "José", "Antônio", "Sérgio", "Cláudio", "Rogério", "Maurício", "Fábio", "Alexandre", "Henrique", "Gustavo",
+    "Rodrigo", "Rafael", "Guilherme", "Leonardo", "Bruno", "Thiago", "Daniel", "Felipe", "Renato", "Flávio",
+    "Mário", "Álvaro", "Nelson", "Jorge", "Celso", "Hélio", "Waldir", "Otávio", "César", "Augusto",
+    "Gilberto", "Valter", "Edson", "Wilson", "Arnaldo", "Alberto", "Rubens", "Vinícius", "Caio", "Diego",
+    "Luciano", "Márcio", "Pedro", "João", "Lucas", "Matheus", "Gabriel", "Vitor", "Murilo", "Danilo",
+    "Heitor", "Breno", "Artur", "Igor", "Raul", "Sandro", "Wagner", "Ivan", "Silvio", "Décio",
+]
+
+FEMALE_FIRST_NAMES = [
+    "Ana", "Maria", "Fernanda", "Patrícia", "Luciana", "Camila", "Juliana", "Beatriz", "Mariana", "Marina",
+    "Renata", "Cláudia", "Adriana", "Cristina", "Daniela", "Regina", "Sílvia", "Helena", "Carolina", "Tatiana",
+    "Vanessa", "Mônica", "Sandra", "Márcia", "Denise", "Simone", "Elaine", "Priscila", "Gabriela", "Letícia",
+    "Larissa", "Roberta", "Aline", "Raquel", "Carla", "Paula", "Débora", "Viviane", "Cíntia", "Lígia",
+    "Teresa", "Isabela", "Bruna", "Natália", "Amanda", "Bárbara", "Flávia", "Lúcia", "Valéria", "Marta", "Solange",
+]
+
+COUNCILOR_SURNAMES = [
+    "Almeida", "Alves", "Amaral", "Andrade", "Antunes", "Araújo", "Arruda", "Assis", "Azevedo", "Barbosa",
+    "Barros", "Bastos", "Batista", "Bertolini", "Borges", "Braga", "Brandão", "Brito", "Bueno", "Camargo",
+    "Campos", "Cardoso", "Carvalho", "Castanho", "Castro", "Cavalcanti", "Coelho", "Correia", "Costa", "Coutinho",
+    "Cunha", "Dantas", "Dias", "Duarte", "Fagundes", "Faria", "Fernandes", "Ferreira", "Figueira", "Fiorini",
+    "Fontes", "Franco", "Freitas", "Galvão", "Gomes", "Gonçalves", "Guedes", "Guimarães", "Haddad", "Ishikawa",
+    "Junqueira", "Kruger", "Lacerda", "Leal", "Leite", "Leme", "Lemos", "Lima", "Lins", "Lisboa",
+    "Lobo", "Lopes", "Luz", "Machado", "Magalhães", "Marques", "Martins", "Matarazzo", "Mattos", "Medeiros",
+    "Mello", "Mendes", "Menezes", "Mesquita", "Miranda", "Monteiro", "Moraes", "Moreira", "Moreno", "Mota",
+    "Moura", "Nascimento", "Neves", "Nogueira", "Nunes", "Okamoto", "Oliveira", "Pacheco", "Paiva", "Palma",
+    "Penteado", "Pereira", "Pinheiro", "Pinho", "Pinto", "Pires", "Prado", "Prates", "Queiroz", "Ramalho",
+    "Ramos", "Rangel", "Reis", "Rezende", "Ribeiro", "Rocha", "Rodrigues", "Saad", "Sallum", "Salomão",
+    "Sampaio", "Santana", "Santos", "Sena", "Silva", "Silveira", "Siqueira", "Soares", "Souza", "Tavares",
+    "Teixeira", "Teles", "Torres", "Valença", "Vasconcelos", "Ventura", "Viana", "Vieira", "Weiss", "Yamada",
+]
+
+# ---------------------------------------------------------------- Facções do Conselho Deliberativo (com cores do parlamento)
+FACTIONS = [
+    {"id": "base", "name": "Base do Governo", "short": "BASE", "spectrum": "situação", "color": "#e53935",
+     "leader": "Henrique Bastos Arruda",
+     "desc": "Coalizão que montou a chapa única eleita em dez/2026. Apoia a presidência, mas cobra espaço.",
+     "seats_e": 40, "seats_v": 55, "support": 76, "bias": 16,
+     "prefs": {"financas": 1.0, "esporte": 1.0, "governanca": 0.5, "tradicao": 0.5, "cargos": 1.5}},
+    {"id": "tradicao", "name": "Tradição Tricolor", "short": "TRAD", "spectrum": "conservador", "color": "#f59e0b",
+     "leader": "Olavo Siqueira Prado",
+     "desc": "Ala histórica, forte entre os vitalícios. Defende o Clube Social e desconfia de SAF.",
+     "seats_e": 15, "seats_v": 45, "support": 60, "bias": 5,
+     "prefs": {"tradicao": 2.0, "esporte": 1.2, "financas": 0.6, "governanca": -0.4, "cargos": 1.0}},
+    {"id": "renovacao", "name": "Renovação São-Paulina", "short": "RENO", "spectrum": "reformista", "color": "#22c55e",
+     "leader": "Camila Duarte Fiorini",
+     "desc": "Reformistas: governança, compliance, rigor orçamentário e profissionalização.",
+     "seats_e": 25, "seats_v": 18, "support": 58, "bias": 2,
+     "prefs": {"governanca": 2.0, "financas": 1.5, "esporte": 0.5, "tradicao": -1.0, "cargos": 0.3}},
+    {"id": "anterior", "name": "Grupo da Gestão Anterior", "short": "G-ANT", "spectrum": "centrão", "color": "#3b82f6",
+     "leader": "Sérgio Valença Mota",
+     "desc": "Remanescentes das gestões 2021–2026. Pragmáticos, sensíveis a cargos nas Diretorias Sociais.",
+     "seats_e": 12, "seats_v": 25, "support": 44, "bias": -5,
+     "prefs": {"cargos": 2.0, "esporte": 1.0, "tradicao": 0.8, "governanca": -1.0, "financas": 0.3}},
+    {"id": "oposicao", "name": "Oposição Independente", "short": "OPOS", "spectrum": "oposição", "color": "#06b6d4",
+     "leader": "Marina Leite Coutinho",
+     "desc": "Oposição crítica à condução financeira. Fiscaliza balancetes e exige transparência.",
+     "seats_e": 8, "seats_v": 17, "support": 28, "bias": -20,
+     "prefs": {"governanca": 1.2, "esporte": 1.2, "financas": 1.0, "tradicao": 0.0, "cargos": 0.2}},
+]
+
+SOCIAL_POSTS = [
+    "Diretoria de Patrimônio e Sede Social",
+    "Diretoria de Esportes Amadores e Olímpicos",
+    "Diretoria Cultural e Memorial",
+    "Diretoria de Relacionamento com Associados",
+    "Diretoria de Eventos Sociais",
+    "Diretoria de Futebol Social",
+]
+
+# ---------------------------------------------------------------- Conselho de Administração (Art. 99)
+CA_FROM_CD = [
+    {"name": "Rogério Langake Caboclo", "origem": "Conselho Deliberativo", "faction": "tradicao", "alinhamento": 62, "rigor": 55},
+    {"name": "Daurio Speranzini Junior", "origem": "Conselho Deliberativo", "faction": "base", "alinhamento": 70, "rigor": 60},
+    {"name": "Flávio Angerami Marques Junior", "origem": "Conselho Deliberativo", "faction": "renovacao", "alinhamento": 52, "rigor": 80},
+]
+CA_FROM_CONSULTIVO = {"name": "José Augusto Lacerda", "origem": "Conselho Consultivo", "faction": "tradicao", "alinhamento": 58, "rigor": 55}
+
+INDEPENDENT_CANDIDATES = [
+    {"name": "Helena Moraes Kruger", "perfil": "Ex-CFO de varejista listada", "rigor": 82, "alinhamento": 55, "remuneracao": 0.025, "bonus": "financas"},
+    {"name": "Ricardo Albuquerque Sena", "perfil": "Conselheiro de bancos e seguradoras", "rigor": 75, "alinhamento": 58, "remuneracao": 0.025, "bonus": "financas"},
+    {"name": "Fernanda Yamada", "perfil": "Especialista em compliance e auditoria", "rigor": 85, "alinhamento": 50, "remuneracao": 0.022, "bonus": "governanca"},
+    {"name": "Marcos Vilela Torres", "perfil": "Executivo de mídia e marketing esportivo", "rigor": 60, "alinhamento": 65, "remuneracao": 0.022, "bonus": "comercial"},
+    {"name": "Luiz Fernando Abreu", "perfil": "Ex-diretor de estádio europeu (arenas e eventos)", "rigor": 65, "alinhamento": 60, "remuneracao": 0.02, "bonus": "estadio"},
+    {"name": "Sílvia Campos Bertolini", "perfil": "Advogada societária (SAF e reestruturações)", "rigor": 78, "alinhamento": 52, "remuneracao": 0.024, "bonus": "governanca"},
+]
+
+CONSULTIVO_MEMBERS = [
+    "José Augusto Lacerda", "Álvaro Penteado Neto", "Celso Junqueira Franco", "Mário Lúcio Andrade",
+    "Augusto Rezende Prates", "Nelson Figueira Lobo", "Heitor Camargo Leme", "Renato Pires Galvão",
+    "Otávio Mesquita Rangel", "Jorge Haddad Salomão", "Arnaldo Teixeira Cunha", "Luís Gonzaga Menezes",
+]
+
+# ---------------------------------------------------------------- Diretoria Executiva (Art. 107 / 123)
+EXEC_ROLES = {
+    "futebol": "Diretor Executivo de Futebol",
+    "financas": "Diretor Executivo Financeiro (CFO)",
+    "comercial": "Diretor Executivo Comercial e Marketing",
+    "juridico": "Diretor Executivo Jurídico",
+    "estadio": "Diretor Executivo do MorumBIS e Eventos",
+    "base": "Diretor Executivo das Categorias de Base (Cotia)",
+    "compliance": "Diretor Executivo de Compliance",
+}
+
+EXEC_INITIAL = [
+    {"role": "financas", "name": "Ricardo Lemos Fagundes", "skill": 60, "salary": 0.11},
+    {"role": "juridico", "name": "Ana Beatriz Fontes", "skill": 64, "salary": 0.09},
+    {"role": "estadio", "name": "Cláudio Prates Moura", "skill": 66, "salary": 0.08},
+]
+EXEC_PENDING = {"role": "futebol", "name": "Cícero Souza", "skill": 78, "salary": 0.17}
+
+EXEC_CANDIDATES = [
+    {"role": "futebol", "name": "Alexandre Pinheiro Costa", "skill": 70, "salary": 0.13},
+    {"role": "futebol", "name": "Mauro Siqueira Lopes", "skill": 62, "salary": 0.09},
+    {"role": "financas", "name": "Juliana Reis Matarazzo", "skill": 82, "salary": 0.16},
+    {"role": "financas", "name": "Paulo Henrique Ishikawa", "skill": 72, "salary": 0.12},
+    {"role": "comercial", "name": "Renata Sallum Prado", "skill": 80, "salary": 0.14},
+    {"role": "comercial", "name": "Diego Martins Arruda", "skill": 68, "salary": 0.10},
+    {"role": "juridico", "name": "Fábio Castanho Leal", "skill": 76, "salary": 0.11},
+    {"role": "estadio", "name": "Carolina Weiss Amaral", "skill": 79, "salary": 0.12},
+    {"role": "base", "name": "Edson Ramalho Pires", "skill": 77, "salary": 0.10},
+    {"role": "base", "name": "Wagner Lisboa Freitas", "skill": 66, "salary": 0.07},
+    {"role": "compliance", "name": "Tatiana Brugnolo Assis", "skill": 80, "salary": 0.11},
+    {"role": "compliance", "name": "Vinícius Coelho Dantas", "skill": 68, "salary": 0.08},
+]
+
+# ---------------------------------------------------------------- Chefes de Scout (departamento de mercado)
+SCOUT_CHIEFS = [
+    {"name": "Renato Vasconcelos", "skill": 56, "salary": 0.05, "specialty": "Mercado Nacional (Séries A e B)", "bio": "Rede tradicional no Brasil; relatórios simples, margem de erro maior em talentos sul-americanos."},
+    {"name": "Matías Domínguez (ARG)", "skill": 72, "salary": 0.09, "specialty": "América do Sul e Sub-23", "bio": "Forte captação na Argentina, Uruguai e Colômbia; boa taxa de acerto em jogadores de revenda."},
+    {"name": "André Loureiro (POR)", "skill": 84, "salary": 0.14, "specialty": "Data Analytics & Mercado Global", "bio": "Scout orientado a dados com alta precisão; aumenta muito a chance de achar reforços acima da média e livres."},
+    {"name": "Fábio Siqueira", "skill": 64, "salary": 0.07, "specialty": "Oportunidades e Jogadores Livres", "bio": "Especialista em atletas em fim de contrato com bom custo-benefício salarial."},
+]
+
+# ---------------------------------------------------------------- Elenco Profissional
+PLAYERS = [
+    ("Rafael", "GOL", 37, 74, 74, 650, 2027, 2.0),
+    ("Carlos Coronel", "GOL", 29, 72, 74, 320, 2028, 10.0),
+    ("João Pedro", "GOL", 20, 60, 75, 35, 2029, 2.0),
+    ("Arboleda", "ZAG", 35, 75, 75, 750, 2027, 4.0),
+    ("Rafael Tolói", "ZAG", 36, 73, 73, 650, 2027, 2.0),
+    ("Sabino", "ZAG", 30, 72, 72, 380, 2028, 9.0),
+    ("Domingos Duarte", "ZAG", 31, 71, 71, 420, 2028, 6.0),
+    ("Isac", "ZAG", 20, 62, 77, 35, 2029, 5.0),
+    ("Osório", "ZAG", 20, 60, 74, 30, 2028, 3.0),
+    ("Aurélio Buta", "LD", 29, 70, 70, 380, 2028, 6.0),
+    ("Lucas Ramon", "LD", 27, 68, 69, 260, 2028, 5.0),
+    ("Pedro Lima", "LD", 20, 67, 81, 180, 2030, 28.0),
+    ("Igor Felisberto", "LD", 20, 61, 73, 30, 2028, 2.0),
+    ("Wendell", "LE", 33, 73, 73, 520, 2027, 3.0),
+    ("Iago Borduchi", "LE", 30, 68, 68, 250, 2027, 3.0),
+    ("Nicolas", "LE", 19, 60, 75, 25, 2029, 2.5),
+    ("Marcos Antônio", "VOL", 26, 75, 77, 480, 2029, 25.0),
+    ("Damián Bobadilla", "VOL", 25, 74, 78, 380, 2029, 32.0),
+    ("Pablo Maia", "VOL", 25, 73, 77, 320, 2028, 35.0),
+    ("Danielzinho", "VOL", 28, 68, 68, 200, 2027, 4.0),
+    ("Newton", "VOL", 31, 68, 68, 260, 2027, 3.0),
+    ("Cauly", "MEI", 31, 70, 70, 330, 2027, 4.0),
+    ("Pedro Ferreira", "MEI", 19, 64, 82, 45, 2030, 12.0),
+    ("Djhordney", "MEI", 19, 60, 76, 25, 2029, 3.0),
+    ("Lucas Moura", "ATA", 34, 77, 77, 1700, 2027, 5.0),
+    ("Jonathan Calleri", "ATA", 33, 75, 75, 1400, 2027, 6.0),
+    ("Luciano", "ATA", 33, 71, 71, 750, 2027, 2.0),
+    ("Ferreira", "ATA", 29, 71, 72, 480, 2028, 8.0),
+    ("André Silva", "ATA", 29, 69, 70, 380, 2028, 5.0),
+    ("Tetê", "ATA", 26, 70, 72, 420, 2028, 10.0),
+    ("Artur", "ATA", 30, 70, 70, 420, 2028, 6.0),
+    ("Victor Sá", "ATA", 31, 68, 68, 300, 2027, 3.0),
+    ("Ryan Francisco", "ATA", 20, 66, 83, 60, 2030, 30.0),
+    ("Lucca", "ATA", 19, 61, 76, 30, 2029, 4.0),
+    ("Gustavo Santana", "ATA", 20, 62, 74, 30, 2028, 3.0),
+]
+
+# ---------------------------------------------------------------- Treinadores (tática + perfil de scout)
+COACH_INITIAL = {
+    "name": "Rafael Guanaes",
+    "age": 45,
+    "nationality": "Brasil",
+    "tatica": 77,
+    "motivacao": 73,
+    "gestao_elenco": 74,
+    "adaptability": 68,
+    "youth_trust": 74,  # propensão a promover jovens de Cotia automaticamente
+    "preferred_formation": "4-3-3",
+    "secondary_formations": ["4-2-3-1", "4-4-2"],
+    "preferred_style": "pressao_alta",
+    "preferred_mentality": "balanceada",
+    "salary": 0.9,
+    "contract_end": 2028,
+    "bio": "Treinador moderno, intensidade na marcação alta, boa leitura para adaptar o esquema e confiança em Cotia.",
+}
+
+COACH_MARKET = [
+    {
+        "name": "Hernán Castillo", "age": 48, "nationality": "Argentina",
+        "tatica": 81, "motivacao": 72, "gestao_elenco": 70, "adaptability": 28, "youth_trust": 60,
+        "preferred_formation": "4-3-3", "secondary_formations": ["4-3-3"],
+        "preferred_style": "posse", "preferred_mentality": "ofensiva",
+        "salary": 1.35,
+        "bio": "Convicção fixa (teimoso): nunca abre mão da posse e do 4-3-3 ofensivo. Pede meias técnicos e pontas associativos.",
+    },
+    {
+        "name": "Jorge Almeida", "age": 50, "nationality": "Portugal",
+        "tatica": 83, "motivacao": 76, "gestao_elenco": 80, "adaptability": 86, "youth_trust": 70,
+        "preferred_formation": "4-2-3-1", "secondary_formations": ["3-5-2", "4-3-3", "5-3-2"],
+        "preferred_style": "pressao_alta", "preferred_mentality": "balanceada",
+        "salary": 1.65,
+        "bio": "Camaleão tático: alterna linha de 4 ou 3 zagueiros e mentalidade conforme o rival. Pede jogadores versáteis.",
+    },
+    {
+        "name": "Marcos Valadares", "age": 52, "nationality": "Brasil",
+        "tatica": 74, "motivacao": 80, "gestao_elenco": 78, "adaptability": 72, "youth_trust": 65,
+        "preferred_formation": "4-4-2", "secondary_formations": ["4-2-3-1", "5-3-2"],
+        "preferred_style": "equilibrado", "preferred_mentality": "balanceada",
+        "salary": 0.85,
+        "bio": "Pragmático e bom gestor de vestiário; adapta postura em clássicos e jogos fora de casa.",
+    },
+    {
+        "name": "Paulo Sérgio Lima", "age": 58, "nationality": "Brasil",
+        "tatica": 71, "motivacao": 82, "gestao_elenco": 72, "adaptability": 32, "youth_trust": 45,
+        "preferred_formation": "5-3-2", "secondary_formations": ["4-4-2"],
+        "preferred_style": "contra_ataque", "preferred_mentality": "defensiva",
+        "salary": 0.65,
+        "bio": "Retranqueiro assumido (teimoso): bloco baixo e transição rápida. Prefere veteranos cascudos a garotos.",
+    },
+    {
+        "name": "Diego Echeverría", "age": 42, "nationality": "Uruguai",
+        "tatica": 76, "motivacao": 79, "gestao_elenco": 69, "adaptability": 52, "youth_trust": 78,
+        "preferred_formation": "3-5-2", "secondary_formations": ["4-2-3-1"],
+        "preferred_style": "pressao_alta", "preferred_mentality": "ofensiva",
+        "salary": 1.05,
+        "bio": "Intensidade física e alas profundos; promove bastante a base e exige vigor físico no elenco.",
+    },
+    {
+        "name": "Rogério Teixeira", "age": 44, "nationality": "Brasil",
+        "tatica": 72, "motivacao": 68, "gestao_elenco": 75, "adaptability": 78, "youth_trust": 86,
+        "preferred_formation": "4-2-3-1", "secondary_formations": ["4-3-3", "4-4-2"],
+        "preferred_style": "posse", "preferred_mentality": "balanceada",
+        "salary": 0.55,
+        "bio": "Aposta econômica de perfil estudioso; grande promotor de atletas de Cotia e tática adaptável.",
+    },
+]
+
+# ---------------------------------------------------------------- Clubes, forças e estilos
+SERIE_A = {
+    "Flamengo": 82, "Palmeiras": 81, "Cruzeiro": 77, "Botafogo": 76, "Atlético-MG": 74,
+    "Bahia": 74, "Fluminense": 74, "Corinthians": 73, "Internacional": 73, "Grêmio": 72,
+    "Vasco": 72, "Mirassol": 72, "Red Bull Bragantino": 71, "Santos": 71, "Athletico-PR": 70,
+    "Fortaleza": 69, "Vitória": 67, "Coritiba": 67, "Remo": 66,
+}
+TEAM_STYLES = {
+    "Flamengo": "posse", "Palmeiras": "pressao_alta", "Cruzeiro": "equilibrado", "Botafogo": "pressao_alta",
+    "Atlético-MG": "posse", "Bahia": "posse", "Fluminense": "posse", "Corinthians": "contra_ataque",
+    "Internacional": "equilibrado", "Grêmio": "contra_ataque", "Vasco": "contra_ataque",
+    "Mirassol": "pressao_alta", "Red Bull Bragantino": "pressao_alta", "Santos": "posse",
+    "Athletico-PR": "contra_ataque", "Fortaleza": "contra_ataque", "Vitória": "contra_ataque",
+    "Coritiba": "contra_ataque", "Remo": "contra_ataque",
+}
+SERIE_B = {
+    "Sport": 68, "Ceará": 68, "Juventude": 66, "Goiás": 66, "América-MG": 66, "Cuiabá": 65,
+    "Novorizontino": 66, "Chapecoense": 64, "Avaí": 64, "Criciúma": 65, "Ponte Preta": 63,
+    "CRB": 63, "Vila Nova": 62, "Operário-PR": 62, "Atlético-GO": 64, "Paysandu": 62,
+    "Athletic-MG": 61, "Botafogo-SP": 61, "Ferroviária": 61,
+}
+PAULISTAO = {
+    "Palmeiras": 81, "Corinthians": 73, "Santos": 71, "Red Bull Bragantino": 71, "Mirassol": 72,
+    "Novorizontino": 66, "Ponte Preta": 63, "Guarani": 60, "Botafogo-SP": 61, "Portuguesa": 59,
+    "São Bernardo": 60, "Velo Clube": 57, "Capivariano": 56, "Noroeste": 56, "Ferroviária": 61,
+}
+COPA_BR_POOL = dict(list(SERIE_A.items()) + list(SERIE_B.items()))
+SULAMERICANA_POOL = {
+    "Racing (ARG)": 75, "Independiente (ARG)": 72, "Lanús (ARG)": 72, "San Lorenzo (ARG)": 70,
+    "Universidad de Chile": 70, "Colo-Colo (CHI)": 71, "Olimpia (PAR)": 70, "Cerro Porteño (PAR)": 71,
+    "LDU (EQU)": 72, "Barcelona SC (EQU)": 70, "Universitario (PER)": 68, "Alianza Lima (PER)": 67,
+    "Atlético Nacional (COL)": 71, "Millonarios (COL)": 68, "Peñarol (URU)": 70, "Nacional (URU)": 71,
+    "Bolívar (BOL)": 66, "Always Ready (BOL)": 62, "Defensor (URU)": 65, "Huracán (ARG)": 68,
+}
+LIBERTADORES_POOL = {
+    "River Plate (ARG)": 80, "Boca Juniors (ARG)": 78, "Estudiantes (ARG)": 75, "Vélez (ARG)": 74,
+    "Racing (ARG)": 75, "Peñarol (URU)": 72, "Nacional (URU)": 72, "Olimpia (PAR)": 71,
+    "Libertad (PAR)": 71, "LDU (EQU)": 73, "Independiente del Valle (EQU)": 75, "Colo-Colo (CHI)": 71,
+    "Atlético Nacional (COL)": 72, "Junior (COL)": 70, "Bolívar (BOL)": 67, "Universitario (PER)": 68,
+}
+RIVAIS = {"Palmeiras", "Corinthians", "Santos"}
+
+FOREIGN_BUYERS = [
+    "Benfica (POR)", "Porto (POR)", "Sporting (POR)", "Brighton (ING)", "Lyon (FRA)",
+    "Zenit (RUS)", "Al-Hilal (ARA)", "Al-Ahli (ARA)", "Atlanta United (EUA)",
+    "Real Betis (ESP)", "Bologna (ITA)", "Monaco (FRA)", "Shakhtar (UCR)",
+    "Fenerbahçe (TUR)", "Ajax (HOL)", "Palmeiras", "Flamengo", "Botafogo",
+]
+
+FIRST_NAMES = [
+    "Gabriel", "Lucas", "Matheus", "Pedro", "João", "Rafael", "Gustavo", "Felipe", "Bruno",
+    "Vitor", "Diego", "Leandro", "Thiago", "Caio", "Enzo", "Kauã", "Igor", "Murilo", "Renan",
+    "Wesley", "Marcelo", "Juan", "Facundo", "Nicolás", "Santiago", "Matías", "Erick", "Yuri",
+]
+LAST_NAMES = [
+    "Silva", "Santos", "Oliveira", "Souza", "Pereira", "Costa", "Rodrigues", "Almeida",
+    "Nascimento", "Lima", "Araújo", "Fernandes", "Carvalho", "Gomes", "Martins", "Rocha",
+    "Ribeiro", "Barbosa", "Gutiérrez", "Fernández", "Benítez", "Acosta", "Moraes", "Teixeira",
+]
+MARKET_CLUBS = [
+    "Bahia", "Fortaleza", "Athletico-PR", "Internacional", "Vasco", "Grêmio", "Cruzeiro",
+    "Ceará", "Sport", "Juventude", "Mirassol", "Novorizontino", "Talleres (ARG)",
+    "Defensa y Justicia (ARG)", "Libertad (PAR)", "Independiente del Valle (EQU)",
+    "Peñarol (URU)", "Braga (POR)", "Famalicão (POR)", "Livre no mercado",
+]
+
+# ---------------------------------------------------------------- Finanças & Orçamento
+FINANCE_INITIAL = {
+    "cash": 14.0,
+    "debt": {
+        "bancos": {"label": "Bancos e instituições financeiras", "saldo": 360.0, "taxa": 0.0135, "amort": 4.0},
+        "fiscal": {"label": "Tributos e parcelamentos (Profut/transação)", "saldo": 255.0, "taxa": 0.009, "amort": 2.5},
+        "trabalhista": {"label": "Trabalhistas e direitos de imagem", "saldo": 145.0, "taxa": 0.010, "amort": 2.5},
+        "clubes": {"label": "Clubes e intermediários (transferências)", "saldo": 190.0, "taxa": 0.004, "amort": 6.0},
+        "outros": {"label": "Fornecedores e outros", "saldo": 100.0, "taxa": 0.008, "amort": 1.5},
+    },
+    # Base para receitas não-comerciais (TV, social, licenciamento/outras); patrocínios/naming/arena vêm dos contratos!
+    "base": {"tv": 21.25, "licenciamento": 2.4, "social": 6.6, "outras": 1.2},
+    "socio_torcedor": {"membros": 72000, "ticket": 45.0},
+    "costs": {"comissao": 1.1, "futebol_oper": 7.0, "social": 7.5, "estadio": 4.3, "admin": 6.0},
+    "receivables": [{"desc": "Parcelas de vendas de atletas (2025-26)", "monthly": 7.5, "months": 10}],
+}
+
+BUDGET_RUBRICS_REC = [
+    "Direitos de TV", "Patrocínios e licenciamento", "Bilheteria e sócio-torcedor",
+    "Clube social", "Estádio e eventos", "Premiações", "Venda de atletas",
+]
+BUDGET_RUBRICS_DESP = [
+    "Folha do futebol", "Operação do futebol", "Contratações", "Categorias de base",
+    "Clube social (custeio)", "Estádio", "Administrativo", "Financeiro (juros)",
+]
+
+BUDGET_2027 = {
+    "Direitos de TV": 235.0, "Patrocínios e licenciamento": 150.0, "Bilheteria e sócio-torcedor": 115.0,
+    "Clube social": 79.0, "Estádio e eventos": 84.0, "Premiações": 35.0, "Venda de atletas": 200.0,
+    "Folha do futebol": 250.0, "Operação do futebol": 96.0, "Contratações": 60.0, "Categorias de base": 60.0,
+    "Clube social (custeio)": 90.0, "Estádio": 54.0, "Administrativo": 78.0, "Financeiro (juros)": 118.0,
+}
+
+BUDGET_AREA_SPECS = [
+    {
+        "key": "Folha do futebol", "short": "Folha do Futebol", "min": 80.0, "max": 420.0, "ref": 250.0,
+        "impact": "Salários, encargos e direitos de imagem do elenco e comissão. Aprovar abaixo da folha comprometida gera atraso salarial e debuff pesado no campo.",
+    },
+    {
+        "key": "Operação do futebol", "short": "CT, DM & Scout", "min": 36.0, "max": 180.0, "ref": 96.0,
+        "impact": "CT da Barra Funda, Departamento Médico, fisiologia e rede de Scout. Afeta lesões, recuperação física e a qualidade do Scout mensal.",
+    },
+    {
+        "key": "Contratações", "short": "Teto de Contratações", "min": 0.0, "max": 250.0, "ref": 60.0,
+        "impact": "Verba anual autorizada para aquisição de atletas do relatório do Scout (Art. 106 §2º).",
+    },
+    {
+        "key": "Categorias de base", "short": "CFA Cotia (Base)", "min": 20.0, "max": 130.0, "ref": 60.0,
+        "impact": "Formação de jovens em Cotia. Eleva o potencial da safra e a velocidade com que o treinador promove garotos ao profissional.",
+    },
+    {
+        "key": "Clube social (custeio)", "short": "Clube Social", "min": 36.0, "max": 160.0, "ref": 90.0,
+        "impact": "Sede social e esportes amadores. Cortes desgastam associados e ala Tradição; investimentos fortalecem a base na AGE e CD.",
+    },
+    {
+        "key": "Estádio", "short": "MorumBIS & Gramado", "min": 24.0, "max": 120.0, "ref": 54.0,
+        "impact": "Manutenção do estádio, gramado e infraestrutura de shows. Impacta o fator casa no MorumBIS e o valor das propostas de shows.",
+    },
+    {
+        "key": "Administrativo", "short": "Admin, Mkt & Compliance", "min": 36.0, "max": 140.0, "ref": 78.0,
+        "impact": "Comercial, jurídico, transparência e compliance. Aumenta Governança e valoriza propostas de patrocínio para camisa e estádio.",
+    },
+]
+
+FORMATIONS = {
+    "4-3-3": ["GOL", "LD", "ZAG", "ZAG", "LE", "VOL", "MEI", "MEI", "ATA", "ATA", "ATA"],
+    "4-4-2": ["GOL", "LD", "ZAG", "ZAG", "LE", "VOL", "VOL", "MEI", "MEI", "ATA", "ATA"],
+    "4-2-3-1": ["GOL", "LD", "ZAG", "ZAG", "LE", "VOL", "VOL", "MEI", "MEI", "MEI", "ATA"],
+    "3-5-2": ["GOL", "ZAG", "ZAG", "ZAG", "LD", "LE", "VOL", "VOL", "MEI", "ATA", "ATA"],
+    "5-3-2": ["GOL", "LD", "ZAG", "ZAG", "ZAG", "LE", "VOL", "VOL", "MEI", "ATA", "ATA"],
+}
+
+FORMATION_COORDS = {
+    "4-3-3": [(8, 50), (26, 84), (24, 62), (24, 38), (26, 16), (44, 50), (58, 70), (58, 30), (80, 82), (84, 50), (80, 18)],
+    "4-4-2": [(8, 50), (26, 84), (24, 62), (24, 38), (26, 16), (46, 62), (46, 38), (62, 82), (62, 18), (82, 62), (82, 38)],
+    "4-2-3-1": [(8, 50), (26, 84), (24, 62), (24, 38), (26, 16), (44, 62), (44, 38), (66, 80), (66, 50), (66, 20), (85, 50)],
+    "3-5-2": [(8, 50), (24, 72), (22, 50), (24, 28), (48, 86), (48, 14), (44, 62), (44, 38), (64, 50), (82, 62), (82, 38)],
+    "5-3-2": [(8, 50), (30, 86), (23, 68), (21, 50), (23, 32), (30, 14), (48, 64), (48, 36), (64, 50), (82, 62), (82, 38)],
+}

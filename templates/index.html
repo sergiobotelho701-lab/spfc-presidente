@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Presidente Tricolor — São Paulo FC | Simulador Presidencial</title>
+<meta name="description" content="Simulador da presidência do São Paulo Futebol Clube com Parlamento de 260 conselheiros, Estatuto Social, calendário completo, propriedades 2D da camisa e MorumBIS, Scout e Cotia." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23111' stroke='%23fff' stroke-width='2'/%3E%3Crect x='2' y='12' width='11' height='18' fill='%23d91e2a'/%3E%3Crect x='13' y='12' width='6' height='18' fill='%23fff'/%3E%3Crect x='19' y='12' width='11' height='18' fill='%23000'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/static/css/fm24.css" />
+</head>
+<body>
+<div class="fm-shell">
+  <!-- SIDEBAR ESQUERDA (FM24) -->
+  <aside class="fm-sidebar" id="fm-sidebar">
+    <div class="sb-club">
+      <div class="spfc-crest sm" title="São Paulo Futebol Clube">
+        <div class="crest-top">SPFC</div>
+        <div class="crest-stripes"><i class="r"></i><i class="w"></i><i class="b"></i></div>
+      </div>
+      <div class="sb-club-txt">
+        <div class="sb-club-name">São Paulo FC</div>
+        <div class="sb-club-role">Presidência</div>
+      </div>
+    </div>
+
+    <nav class="sb-nav" id="sb-nav">
+      <button class="sb-item active" data-screen="home">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z"/></svg></span>
+        <span>Início</span>
+      </button>
+      <button class="sb-item" data-screen="inbox">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H5.2L4 17.2V4zm0 0l8 6 8-6"/></svg></span>
+        <span>Caixa de Entrada</span>
+        <span class="sb-badge" id="sb-inbox-badge" style="display:none">0</span>
+      </button>
+      <button class="sb-item" data-screen="calendario">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M7 2v2H4v18h16V4h-3V2h-2v2H9V2H7zm11 6H6v12h12V8z"/></svg></span>
+        <span>Calendário</span>
+      </button>
+
+      <div class="sb-sep">Governança</div>
+      <button class="sb-item" data-screen="conselho">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M12 3l9 5v2H3V8l9-5zm-7 9h2v7H5v-7zm6 0h2v7h-2v-7zm6 0h2v7h-2v-7zM3 20h18v2H3v-2z"/></svg></span>
+        <span>Conselho (260)</span>
+      </button>
+      <button class="sb-item" data-screen="poderes">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M12 2a4 4 0 110 8 4 4 0 010-8zm-7 18v-2a5 5 0 015-5h4a5 5 0 015 5v2H5z"/></svg></span>
+        <span>Poderes &amp; Diretoria</span>
+      </button>
+      <button class="sb-item" data-screen="estatuto">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6V2zm8 1.5V8h4.5L14 3.5zM9 12h6v1.5H9V12zm0 4h6v1.5H9V16z"/></svg></span>
+        <span>Estatuto &amp; Reformas</span>
+      </button>
+
+      <div class="sb-sep">Economia</div>
+      <button class="sb-item" data-screen="financas">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M3 19h18v2H3v-2zm2-2V9h3v8H5zm5 0V5h3v12h-3zm5 0v-6h3v6h-3z"/></svg></span>
+        <span>Finanças &amp; Orçamento</span>
+      </button>
+
+      <div class="sb-sep">Futebol</div>
+      <button class="sb-item" data-screen="elenco">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M16 11a3 3 0 100-6 3 3 0 000 6zM8 11a3 3 0 100-6 3 3 0 000 6zm0 2c-2.7 0-6 1.3-6 4v2h12v-2c0-2.7-3.3-4-6-4zm8 0c-.5 0-1 .1-1.5.2 1.5 1 2.5 2.3 2.5 3.8v2h5v-2c0-2.7-3.3-4-6-4z"/></svg></span>
+        <span>Elenco</span>
+      </button>
+      <button class="sb-item" data-screen="tecnico">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3V4zm2 2v12h14V6H5zm7 0v12m-3-6a3 3 0 106 0 3 3 0 00-6 0z"/></svg></span>
+        <span>Técnico &amp; Tática</span>
+      </button>
+      <button class="sb-item" data-screen="competicoes">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M7 4h10v4a5 5 0 01-4 4.9V17h3v2H8v-2h3v-4.1A5 5 0 017 8V4zM4 5h2v3a3 3 0 01-2-2.8V5zm14 0h2v.2A3 3 0 0118 8V5z"/></svg></span>
+        <span>Competições</span>
+      </button>
+      <button class="sb-item" data-screen="mercado">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 109.5 16c1.6 0 3.1-.6 4.2-1.6l.3.3v.8l5 5 1.5-1.5-5-5zM9.5 14a4.5 4.5 0 110-9 4.5 4.5 0 010 9z"/></svg></span>
+        <span>Mercado &amp; Scout</span>
+      </button>
+      <button class="sb-item" data-screen="cotia">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M12 3L2 8.5l10 5.5 8-4.4V16h2V8.5L12 3zm-6 9.3V17l6 3.3 6-3.3v-4.7l-6 3.3-6-3.3z"/></svg></span>
+        <span>Base de Cotia</span>
+      </button>
+    </nav>
+
+    <div class="sb-footer">
+      <div class="sb-kpi"><span>Caixa</span><b id="sb-cash">--</b></div>
+      <div class="sb-kpi"><span>Apoio CD</span><b id="sb-cd">--</b></div>
+      <div class="sb-kpi"><span>Governança</span><b id="sb-gov">--</b></div>
+    </div>
+  </aside>
+
+  <!-- COLUNA PRINCIPAL -->
+  <div class="fm-main-wrap">
+    <!-- TOPBAR GRADIENTE CARMIM -->
+    <header class="fm-topbar">
+      <div class="tb-left">
+        <div class="tb-arrows">
+          <button id="btn-back" title="Voltar" onclick="navBack()">←</button>
+          <button id="btn-fwd" title="Avançar" onclick="navForward()">→</button>
+        </div>
+        <div class="spfc-crest md">
+          <div class="crest-top">SPFC</div>
+          <div class="crest-stripes"><i class="r"></i><i class="w"></i><i class="b"></i></div>
+        </div>
+        <div class="tb-title-wrap">
+          <h1 id="tb-title">Início</h1>
+          <div class="tb-sub" id="tb-sub">Carregando gabinete...</div>
+        </div>
+      </div>
+
+      <div class="tb-right">
+        <div class="tb-quick-pills" id="tb-pills"></div>
+        <button class="tb-icon-btn" title="Iniciar Novo Mandato" onclick="openNewGame()">Novo Mandato</button>
+        <!-- RETÂNGULO DE DATA CLICÁVEL (ABRE O CALENDÁRIO MENSAL) -->
+        <button class="tb-date-box" id="btn-calendar-top" title="Abrir Calendário Mês a Mês" onclick="openCalendarScreen()">
+          <div class="tb-date-main" id="tb-date">04 JAN 2027</div>
+          <div class="tb-date-sub" id="tb-week">Calendário ▾</div>
+        </button>
+        <button class="tb-continue-btn" id="btn-continue" onclick="handleContinueClick()">
+          Continuar <span>▶</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- SUB-NAVEGAÇÃO CONTEXTUAL -->
+    <div class="fm-subbar" id="fm-subbar"></div>
+
+    <!-- ÁREA DE CONTEÚDO -->
+    <main class="fm-content" id="fm-content">
+      <div id="toast-area"></div>
+      <div id="banner-slot"></div>
+      <div id="screen-root"></div>
+    </main>
+  </div>
+</div>
+
+<!-- MODAL NOVO MANDATO -->
+<div class="modal-backdrop" id="modal-new">
+  <div class="modal-card">
+    <div class="modal-hdr">
+      <h3>Empossar Nova Chapa Presidencial (2027)</h3>
+      <button class="icon-close" onclick="closeNewGame()">✕</button>
+    </div>
+    <p class="muted">Você inicia em janeiro de 2027 sob o Estatuto Social vigente do São Paulo FC, com 260 conselheiros no parlamento, calendário completo e Scout ativo.</p>
+    <div class="field">
+      <label for="in-pres">Presidente Eleito</label>
+      <input type="text" id="in-pres" value="Marcelo Portugal Gouvêa" />
+    </div>
+    <div class="field">
+      <label for="in-vice">Vice-Presidente Eleito</label>
+      <input type="text" id="in-vice" value="Eduardo Alfano Vieira" />
+    </div>
+    <div class="modal-actions">
+      <button class="fm-btn" onclick="closeNewGame()">Cancelar</button>
+      <button class="fm-btn primary" onclick="startNewGame()">Confirmar Posse</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL EVENTO DE GABINETE (DILEMAS ESTRATÉGICOS v6) -->
+<div class="modal-backdrop" id="modal-cabinet">
+  <div class="modal-card cabinet-modal-card" id="cabinet-modal-body"></div>
+</div>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>
