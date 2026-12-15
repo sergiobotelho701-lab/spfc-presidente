@@ -187,7 +187,7 @@ def create_initial_infrastructure() -> dict:
                 "condition": 74.0,
                 "tech_level": 62.0,
                 "capacity": 66795,
-                "monthly_maint": 4.2,
+                "monthly_maint": 5.4,
                 "imobilizado_key": "morumbis",
             },
             "ct_barra_funda": {
@@ -199,7 +199,7 @@ def create_initial_infrastructure() -> dict:
                 "condition": 78.0,
                 "tech_level": 68.0,
                 "capacity": None,
-                "monthly_maint": 2.4,
+                "monthly_maint": 3.1,
                 "imobilizado_key": "ct_barra_funda",
             },
             "cfa_cotia": {
@@ -211,7 +211,7 @@ def create_initial_infrastructure() -> dict:
                 "condition": 80.0,
                 "tech_level": 70.0,
                 "capacity": None,
-                "monthly_maint": 2.1,
+                "monthly_maint": 2.8,
                 "imobilizado_key": "cfa_cotia",
             },
         },
@@ -246,7 +246,7 @@ def compute_infrastructure_effects(state: dict) -> dict:
     cotia_readiness_bonus = round(max(-1.0, min(3.5, (cot_score - 65.0) * 0.09)), 2)
 
     total_maint = round(sum(float(a.get("monthly_maint", 0.0)) for a in infra["assets"].values()), 2)
-    extra_maint_delta = round(max(-1.5, total_maint - 8.7), 2)
+    extra_maint_delta = round(max(-1.5, total_maint - 11.3), 2)
 
     return {
         "morumbis_capacity": int(a_mor["capacity"] or 66795),
@@ -265,7 +265,7 @@ def compute_infrastructure_effects(state: dict) -> dict:
 
 
 def evaluate_project_eligibility(state: dict, proj: dict) -> dict:
-    """Verifica todas as barreiras financeiras, estatutárias e de nível de uma obra."""
+    """Verifica barreiras financeiras, estatutárias e destravamento por caixa livre legítimo (v8.0)."""
     infra = state.setdefault("infrastructure", create_initial_infrastructure())
     fin = state["finance"]
     ilc = finance.compute_ilc(fin)["ilc"]
@@ -278,8 +278,20 @@ def evaluate_project_eligibility(state: dict, proj: dict) -> dict:
 
     upfront = round(proj["cost"] * proj["upfront_pct"], 1)
     financed = round(proj["cost"] - upfront, 1)
-    reasons = []
 
+    can_self_fund = (
+        fin.get("salary_delay_months", 0) == 0
+        and fin.get("cnd_valid", True)
+        and (fin["cash"] >= proj["cost"] + 25.0 or (net_debt <= 150.0 and fin["cash"] >= upfront + 40.0))
+    )
+    strong_cash_buffer = (
+        fin.get("salary_delay_months", 0) == 0
+        and fin.get("cnd_valid", True)
+        and fin["cash"] >= upfront + 35.0
+        and ilc >= max(0.75, proj["min_ilc"])
+    )
+
+    reasons = []
     if proj["id"] in completed:
         reasons.append("Obra já concluída neste mandato.")
     if proj["id"] in active_ids:
@@ -290,12 +302,14 @@ def evaluate_project_eligibility(state: dict, proj: dict) -> dict:
         reasons.append(f"Requer nível mínimo {proj['min_level']} em {asset['name']}.")
     if fin["cash"] < upfront:
         reasons.append(f"Caixa insuficiente para entrada imediata (precisa R$ {upfront:.1f} mi; caixa atual R$ {fin['cash']:.1f} mi).")
-    if ilc < proj["min_ilc"]:
+    if ilc < proj["min_ilc"] and not can_self_fund:
         reasons.append(f"ILC mínimo exigido: {proj['min_ilc']:.2f} (atual {ilc:.2f}).")
-    if gov < proj["min_gov"]:
-        reasons.append(f"Governança mínima exigida: {proj['min_gov']}/100 (atual {gov}/100).")
-    if proj["max_net_debt"] is not None and net_debt > proj["max_net_debt"]:
-        # SAF minoritária dá fôlego extra de R$ 150 mi no teto de dívida
+
+    eff_min_gov = max(38, proj["min_gov"] - (20 if can_self_fund else (10 if strong_cash_buffer else 0)))
+    if gov < eff_min_gov:
+        reasons.append(f"Governança mínima exigida: {eff_min_gov}/100 (atual {gov}/100).")
+
+    if proj["max_net_debt"] is not None and not can_self_fund:
         limit = proj["max_net_debt"] + (150.0 if state["statute"].get("modelo_saf") == "saf_49" else 0.0)
         if net_debt > limit:
             reasons.append(f"Dívida Líquida acima do teto bancário (máx. R$ {limit:.0f} mi; atual R$ {net_debt:.0f} mi).")
@@ -305,14 +319,15 @@ def evaluate_project_eligibility(state: dict, proj: dict) -> dict:
         "reasons": reasons,
         "upfront": upfront,
         "financed": financed,
+        "can_self_fund": can_self_fund,
         "monthly_installment": round(financed / max(1, proj["months"]), 2),
         "completed": proj["id"] in completed,
         "in_progress": proj["id"] in active_ids,
     }
 
 
-def start_infrastructure_project(state: dict, project_id: str) -> tuple[bool, list[str]]:
-    """Propõe e submete um projeto de obra aos ritos exigidos (CA, CD e/ou AGE)."""
+def start_infrastructure_project(state: dict, project_id: str, use_free_cash: bool = False) -> tuple[bool, list[str]]:
+    """Propõe e submete um projeto de obra aos ritos exigidos (CA, CD e/ou AGE), permitindo autofinanciamento com caixa livre."""
     proj = next((p for p in INFRA_PROJECTS if p["id"] == project_id), None)
     if not proj:
         return False, ["Projeto de infraestrutura não encontrado."]
@@ -321,22 +336,27 @@ def start_infrastructure_project(state: dict, project_id: str) -> tuple[bool, li
     if not elig["eligible"]:
         return False, ["Projeto bloqueado pelas barreiras financeiras/institucionais: " + " | ".join(elig["reasons"])]
 
+    fin = state["finance"]
+    self_funded = bool((use_free_cash or proj["tier"] in ("pontual", "media")) and fin["cash"] >= proj["cost"] + 25.0)
+    cash_merit_bonus = 14.0 if elig.get("can_self_fund") else (7.0 if fin["cash"] >= elig["upfront"] + 35.0 else 0.0)
+
     notes = []
-    # 1. Votação no Conselho de Administração (se exigido)
     if proj["requires_ca"]:
         ilc = finance.compute_ilc(state["finance"])["ilc"]
-        merit = 4.0 + (ilc - proj["min_ilc"]) * 25.0 + (state["metrics"]["governanca"] - 60) * 0.4
-        if proj["tier"] == "megaobra":
+        merit = 4.0 + min(22.0, (ilc - proj["min_ilc"]) * 22.0) + (state["metrics"]["governanca"] - proj["min_gov"]) * 0.4 + cash_merit_bonus
+        if proj["tier"] == "megaobra" and not elig.get("can_self_fund"):
             merit -= 6.0
         ca_res = politics.simulate_ca_vote(state, f"Projeto de Infraestrutura: {proj['title']} (R$ {proj['cost']:.0f} mi)", tech_merit=merit)
         if not ca_res["approved"]:
             return False, [f"Conselho de Administração REJEITOU '{proj['title']}' ({ca_res['yes']} x {ca_res['no']}). Fortaleça caixa/governança antes de reapresentar."]
         notes.append(f"CA aprovou '{proj['title']}' ({ca_res['yes']} x {ca_res['no']}).")
 
-    # 2. Votação nominal no Conselho Deliberativo (se exigido)
     if proj["requires_cd_quorum"]:
         fw = {"base": 12, "renovacao": 10, "tradicao": -18 if proj["id"] == "morumbis_novo_estadio" else 4, "oposicao": -10}
-        merit = (state["metrics"]["governanca"] - 60) * 0.35 + (state["metrics"]["torcida"] - 55) * 0.15
+        if elig.get("can_self_fund"):
+            fw["renovacao"] += 12
+            fw["oposicao"] += 6
+        merit = (state["metrics"]["governanca"] - 60) * 0.35 + (state["metrics"]["torcida"] - 55) * 0.15 + (cash_merit_bonus * 0.7)
         cd_res = politics.simulate_cd_vote(
             state,
             f"Aprovação de Obra: {proj['title']} (R$ {proj['cost']:.0f} mi)",
@@ -348,22 +368,20 @@ def start_infrastructure_project(state: dict, project_id: str) -> tuple[bool, li
             return False, [f"Conselho Deliberativo REJEITOU '{proj['title']}' ({cd_res['yes']} Sim × {cd_res['no']} Não • necessários {cd_res['needed']}). Veja o placar nominal no Hemiciclo!"]
         notes.append(f"Conselho Deliberativo APROVOU '{proj['title']}' ({cd_res['yes']} Sim × {cd_res['no']} Não • {cd_res['abstain']} Abst.).")
 
-    # 3. Ratificação em AGE (exigida para Novo Estádio!)
     if proj["requires_age"]:
-        age_res = politics.simulate_age_vote(state, f"AGE — {proj['title']}", base_support=56.0)
+        age_res = politics.simulate_age_vote(state, f"AGE — {proj['title']}", base_support=56.0 + (8.0 if elig.get("can_self_fund") else 0.0))
         if not age_res["approved"]:
             return False, [f"Assembleia Geral REJEITOU '{proj['title']}' ({age_res['yes']} x {age_res['no']})."]
         notes.append(f"Assembleia Geral ratificou '{proj['title']}' ({age_res['yes']} x {age_res['no']}).")
 
-    # Execução financeira: entrada sai do caixa; parte financiada entra em payables (ou Cesta Bancária LP se megaobra)
-    fin = state["finance"]
-    upfront = elig["upfront"]
-    financed = elig["financed"]
+    upfront = round(proj["cost"], 1) if self_funded else elig["upfront"]
+    financed = 0.0 if self_funded else elig["financed"]
     fin["cash"] = round(fin["cash"] - upfront, 2)
     fin["cf_ytd"]["saidas_operacional"] = round(fin["cf_ytd"]["saidas_operacional"] + upfront, 2)
 
-    if proj["tier"] == "megaobra":
-        # Financiamento de longo prazo estruturado: 60% entra em Cesta Bancária LP (reduz % curto prazo), 40% em parcelas de obra
+    if financed <= 0.05:
+        monthly_pay = 0.0
+    elif proj["tier"] == "megaobra":
         fin_bank = round(financed * 0.60, 2)
         fin_pay = round(financed - fin_bank, 2)
         fin["debt"]["bancaria"]["saldo"] = round(fin["debt"]["bancaria"]["saldo"] + fin_bank, 2)

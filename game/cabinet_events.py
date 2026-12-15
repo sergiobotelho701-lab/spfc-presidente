@@ -252,10 +252,9 @@ def apply_event_effects(state: dict, effects: dict) -> list[str]:
 
     trust_d = float(effects.get("trustDelta", 0.0) or 0.0)
     if trust_d != 0.0:
-        com["cabinet_trust_mod"] = round(
-            max(-25.0, min(25.0, float(com.get("cabinet_trust_mod", 0.0)) + trust_d)), 1
-        )
-        notes.append(f"Confiança Geral {trust_d:+.0f}")
+        from . import commercial as _com
+        eff_t = _com.apply_trust_shock(state, trust_d)
+        notes.append(f"Confiança Geral {eff_t:+.1f}")
 
     rel_d = float(effects.get("relevanceDelta", 0.0) or 0.0)
     if rel_d != 0.0:
@@ -292,8 +291,11 @@ def apply_event_effects(state: dict, effects: dict) -> list[str]:
     coach_d = float(effects.get("coachConfidenceDelta", 0.0) or 0.0)
     if coach_d != 0.0:
         coach = fb["coach"]
-        coach["confidence"] = max(15, min(100, round(float(coach.get("confidence", 72)) + coach_d)))
-        notes.append(f"Relação Técnico {coach_d:+.0f}")
+        cur_sat = float(coach.get("satisfaction", coach.get("confidence", 72)))
+        new_sat = max(0, min(100, round(cur_sat + coach_d)))
+        coach["satisfaction"] = new_sat
+        coach["confidence"] = new_sat
+        notes.append(f"Satisfação Técnico {coach_d:+.0f}")
 
     sal_d = int(effects.get("salaryDelayDelta", 0) or 0)
     if sal_d != 0:

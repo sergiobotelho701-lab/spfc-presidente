@@ -1,8 +1,8 @@
-"""Servidor web local (Flask) v7 para o simulador Presidente Tricolor — SPFC."""
+"""Servidor web local (Flask) v8.0 para o simulador Presidente Tricolor — SPFC."""
 
 from flask import Flask, jsonify, render_template, request
 from game import (
-    commercial, data, engine, events, finance, football,
+    coaches, commercial, competition_prizes, data, engine, events, finance, football,
     infrastructure, politics, refereeing, scout_system, statute,
 )
 
@@ -40,7 +40,7 @@ def _normalize_continental_view(comp_obj: dict, is_primary: bool) -> dict:
 
 
 def _build_view_payload(state: dict) -> dict:
-    engine.ensure_v7_compat(state)
+    engine.ensure_v8_compat(state)
     fin = state["finance"]
     bsum = finance.budget_summary(state)
     beff = finance.budget_area_effects(state)
@@ -121,6 +121,46 @@ def _build_view_payload(state: dict) -> dict:
     tot_debt = finance.total_debt(fin)
     net_debt = round(tot_debt - float(fin.get("cash", 0.0)), 1)
 
+    # v8.0 — Exercício corrente "ao vivo" (mesma estrutura de KPI dos snapshots imutáveis)
+    live_kpis = {
+        "cash": round(float(fin["cash"]), 2),
+        "gross_debt": tot_debt,
+        "net_debt": net_debt,
+        "ilc": ilc["ilc"],
+        "annual_payroll": round(pb["total"] * 12.0, 1),
+        "rc": com_rating["rc"],
+        "confianca": com_rating["confianca"],
+        "relevancia": com_rating["relevancia"],
+        "rec_recorrente": dre_sum["rec_recorrente"],
+        "rec_nao_recorrente": dre_sum["rec_nao_recorrente"],
+        "rec_total": dre_sum["rec_total"],
+        "desp_operacional_caixa": dre_sum["desp_operacional_caixa"],
+        "ebitda": dre_sum["ebitda"],
+        "nao_caixa": dre_sum["nao_caixa"],
+        "resultado_financeiro": dre_sum["resultado_financeiro"],
+        "resultado_contabil": dre_sum["resultado_contabil"],
+        "cf_in": dre_sum["cf_in"],
+        "cf_out": dre_sum["cf_out"],
+        "cf_net": dre_sum["cf_net"],
+    }
+    coach_obj = fb["coach"]
+    coach_status = {
+        **coaches.coach_satisfaction_status(coach_obj.get("satisfaction", 72)),
+        "satisfaction": coach_obj.get("satisfaction", 72),
+        "trusted_player_ids": coach_obj.get("trusted_player_ids", []),
+        "pending_replacements": coach_obj.get("pending_replacements", []),
+        "friction_log": coach_obj.get("friction_log", [])[:12],
+        "is_interim": bool(coach_obj.get("is_interim", False)),
+    }
+    renewal_previews = {}
+    for pl_ in fb["squad"]:
+        pv_ = football.preview_player_renewal(state, pl_["id"])
+        if pv_:
+            renewal_previews[str(pl_["id"])] = pv_
+    sporting_targets_preview = competition_prizes.evaluate_sporting_targets(
+        state, chosen=(fin.get("budget_window", {}).get("sporting_targets") or {}).get("chosen"),
+    )
+
     return {
         "state": state,
         "computed": {
@@ -176,6 +216,11 @@ def _build_view_payload(state: dict) -> dict:
             "inbox_count": inbox_count,
             "unread_messages": unread_msgs,
             "blocking_tasks": blocking_tasks,
+            "financial_live_kpis": live_kpis,
+            "coach_status": coach_status,
+            "renewal_previews": renewal_previews,
+            "expiring_contracts": football.get_expiring_contracts_list(state, max_months=12),
+            "sporting_targets_preview": sporting_targets_preview,
         },
         "catalog": {
             "reforms": statute.REFORMS,
@@ -190,6 +235,11 @@ def _build_view_payload(state: dict) -> dict:
             "scout_specialty_labels": scout_system.SPECIALTY_LABELS,
             "scout_personality_labels": scout_system.PERSONALITY_LABELS,
             "paulistao_pots": data.PAULISTAO_POTS,
+            "game_models": scout_system.GAME_MODELS,
+            "acquisition_philosophies": scout_system.ACQUISITION_PHILOSOPHIES,
+            "evaluation_criteria": scout_system.EVALUATION_CRITERIA,
+            "observation_budget_tiers": scout_system.OBSERVATION_BUDGET_TIERS,
+            "sporting_target_options": competition_prizes.SPORTING_TARGET_OPTIONS,
         },
     }
 
@@ -227,7 +277,7 @@ def api_new_game():
     body = request.get_json(silent=True) or {}
     pres = (body.get("president") or data.PRESIDENT_DEFAULT).strip() or data.PRESIDENT_DEFAULT
     vice = (body.get("vice") or data.VICE_DEFAULT).strip() or data.VICE_DEFAULT
-    STATE = engine.new_game(pres, vice)
+    STATE = engine.new_game(pres, vice, body.get("club_game_model") or "pressao_alta")
     engine.save_game(STATE)
     return jsonify({"ok": True, "messages": [f"Novo mandato iniciado com {pres}!"], "data": _build_view_payload(STATE)})
 
@@ -275,9 +325,18 @@ def api_action():
         ok, m = engine.action_release_stale_blocking(STATE); msgs = [m]
     elif kind == "submit_annual_budget":
         prev_vid = STATE.get("politics", {}).get("last_cd_vote_id")
-        ok, msgs = engine.action_submit_annual_budget(STATE, body.get("areas", {}), float(body.get("sales_target", 180.0)))
+        ok, msgs = engine.action_submit_annual_budget(
+            STATE, body.get("areas", {}), float(body.get("sales_target", 180.0)), body.get("sporting_targets"),
+        )
         if STATE.get("politics", {}).get("last_cd_vote_id") != prev_vid:
             vote_res = STATE["politics"].get("last_cd_vote")
+    elif kind == "supplement_budget_cash":
+        ok, m = engine.action_supplement_budget_cash(STATE, body.get("rubric_key", ""), float(body.get("add_amount", 0))); msgs = [m]
+    elif kind == "negotiate_renewal":
+        osal = body.get("offered_salary")
+        ok, m = engine.action_negotiate_renewal(
+            STATE, int(body.get("player_id", 0)), int(osal) if osal not in (None, "") else None, int(body.get("years_add", 2)),
+        ); msgs = [m]
     elif kind == "set_extra_amort":
         ok, m = engine.action_set_extra_amort(STATE, float(body.get("value", 0))); msgs = [m]
     elif kind == "anticipate_fidc":
@@ -303,9 +362,10 @@ def api_action():
     elif kind == "update_club_plan":
         ok, m = engine.action_update_club_plan(
             STATE,
-            body.get("play_style_focus", "pressao_alta"),
-            body.get("age_profile", "equilibrado"),
-            body.get("market_focus", "sul_americano"),
+            body.get("game_model", "pressao_alta"),
+            body.get("acquisition_philosophy", "equilibrio_patrimonial"),
+            body.get("evaluation_criteria", "hibrido"),
+            float(body.get("observation_budget_monthly", 0.35)),
         ); msgs = [m]
     elif kind == "buy_player":
         ok, m = engine.action_buy_player(STATE, int(body.get("market_id", 0))); msgs = [m]
@@ -341,7 +401,7 @@ def api_action():
     elif kind == "complain_referee":
         ok, m = engine.action_complain_referee(STATE, body.get("match_ref_id", ""), bool(body.get("request_veto", False))); msgs = [m]
     elif kind == "start_infra_project":
-        ok, msgs, vote_res = engine.action_start_infra_project(STATE, body.get("project_id", ""))
+        ok, msgs, vote_res = engine.action_start_infra_project(STATE, body.get("project_id", ""), bool(body.get("use_free_cash", False)))
     elif kind == "maintain_infra":
         ok, m = engine.action_maintain_infra(STATE, body.get("asset_id", "")); msgs = [m]
     elif kind == "set_youth_directive":

@@ -397,40 +397,40 @@ BUDGET_RUBRICS_DESP = [
 ]
 
 BUDGET_2027 = {
-    "Direitos de TV": 235.0, "Patrocínios e licenciamento": 150.0, "Bilheteria e sócio-torcedor": 115.0,
-    "Clube social": 79.0, "Estádio e eventos": 84.0, "Premiações": 35.0, "Venda de atletas": 200.0,
-    "Folha do futebol": 250.0, "Operação do futebol": 96.0, "Contratações": 60.0, "Categorias de base": 60.0,
-    "Clube social (custeio)": 90.0, "Estádio": 54.0, "Administrativo": 78.0, "Financeiro (juros)": 118.0,
+    "Direitos de TV": 242.0, "Patrocínios e licenciamento": 148.0, "Bilheteria e sócio-torcedor": 112.0,
+    "Clube social": 78.0, "Estádio e eventos": 86.0, "Premiações": 31.0, "Venda de atletas": 195.0,
+    "Folha do futebol": 275.0, "Operação do futebol": 135.0, "Contratações": 55.0, "Categorias de base": 64.0,
+    "Clube social (custeio)": 96.0, "Estádio": 66.0, "Administrativo": 88.0, "Financeiro (juros)": 133.0,
 }
 
 BUDGET_AREA_SPECS = [
     {
-        "key": "Folha do futebol", "short": "Folha do Futebol", "min": 80.0, "max": 420.0, "ref": 250.0,
-        "impact": "Salários, encargos e direitos de imagem do elenco e comissão. Aprovar abaixo da folha comprometida gera atraso salarial e debuff pesado no campo.",
+        "key": "Folha do futebol", "short": "Folha do Futebol (+ Bichos)", "min": 100.0, "max": 520.0, "ref": 275.0,
+        "impact": "CLT (60%), encargos patronais completos (46% sobre CLT), Direitos de Imagem PJ (40%), staff técnico e Bichos de premiação. Dotação abaixo da folha comprometida gera atraso salarial e queda em campo.",
     },
     {
-        "key": "Operação do futebol", "short": "CT, DM & Scout", "min": 36.0, "max": 180.0, "ref": 96.0,
-        "impact": "CT da Barra Funda, Departamento Médico, fisiologia e rede de Scout. Afeta lesões, recuperação física e a qualidade do Scout mensal.",
+        "key": "Operação do futebol", "short": "CT Barra Funda, DM & Logística", "min": 48.0, "max": 220.0, "ref": 114.0,
+        "impact": "Manutenção do CT/REFFIS Plus, voos fretados, concentração, departamento médico e operação diária do futebol profissional.",
     },
     {
-        "key": "Contratações", "short": "Teto de Contratações", "min": 0.0, "max": 250.0, "ref": 60.0,
-        "impact": "Verba anual autorizada para aquisição de atletas do relatório do Scout (Art. 106 §2º).",
+        "key": "Contratações", "short": "Teto de Contratações", "min": 0.0, "max": 350.0, "ref": 55.0,
+        "impact": "Verba anual autorizada para aquisição de atletas e luvas (Art. 106 §2º). Pode receber suplementação do CA se houver caixa livre legítimo.",
     },
     {
-        "key": "Categorias de base", "short": "CFA Cotia (Base)", "min": 20.0, "max": 130.0, "ref": 60.0,
-        "impact": "Formação de jovens em Cotia. Eleva o potencial da safra e a velocidade com que o treinador promove garotos ao profissional.",
+        "key": "Categorias de base", "short": "CFA Cotia (Base)", "min": 28.0, "max": 150.0, "ref": 64.0,
+        "impact": "Manutenção pesada do CFA Laudo Natel, alojamentos, nutrição e captação. Eleva o potencial da safra e prontidão para o profissional.",
     },
     {
-        "key": "Clube social (custeio)", "short": "Clube Social", "min": 36.0, "max": 160.0, "ref": 90.0,
-        "impact": "Sede social e esportes amadores. Cortes desgastam associados e ala Tradição; investimentos fortalecem a base na AGE e CD.",
+        "key": "Clube social (custeio)", "short": "Clube Social", "min": 48.0, "max": 180.0, "ref": 96.0,
+        "impact": "Piscinas, ginásios, sede social e esportes olímpicos (estruturalmente deficitário). Cortes desgastam associados e a ala Tradição no CD.",
     },
     {
-        "key": "Estádio", "short": "MorumBIS & Gramado", "min": 24.0, "max": 120.0, "ref": 54.0,
-        "impact": "Manutenção do estádio, gramado e infraestrutura de shows. Impacta o fator casa no MorumBIS e o valor das propostas de shows.",
+        "key": "Estádio", "short": "MorumBIS & Gramado", "min": 36.0, "max": 150.0, "ref": 66.0,
+        "impact": "Manutenção patrimonial pesada do MorumBIS, gramado e operação predial. Impacta o fator casa e a receita de eventos/shows.",
     },
     {
-        "key": "Administrativo", "short": "Admin, Mkt & Compliance", "min": 36.0, "max": 140.0, "ref": 78.0,
-        "impact": "Comercial, jurídico, transparência e compliance. Aumenta Governança e valoriza propostas de patrocínio para camisa e estádio.",
+        "key": "Administrativo", "short": "Admin, Mkt & Compliance", "min": 42.0, "max": 160.0, "ref": 84.0,
+        "impact": "Comercial, jurídico, auditoria e compliance (indexados anualmente pelo IPCA). Sustenta Governança e execução comercial.",
     },
 ]
 

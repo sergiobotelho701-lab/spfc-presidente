@@ -246,7 +246,7 @@ def start_coach_negotiation(state: dict, coach_name: str) -> tuple[bool, str]:
     if state["finance"].get("salary_delay_months", 0) > 0:
         promises.append({"id": "salarios_em_dia", "label": "Regularizar direitos de imagem atrasados em até 60 dias"})
 
-    current_multa = round(fb["coach"]["salary"] * 3.0, 1)
+    current_multa = 0.0 if fb["coach"].get("is_interim") else round(fb["coach"]["salary"] * 3.0, 1)
     club_clause = round(float(cand.get("release_clause", 0.0)), 1) if club else 0.0
 
     neg = {
@@ -288,7 +288,6 @@ def counter_coach_negotiation(state: dict, salary_offer: float, years_offer: int
     neg["salary_offer"] = sal
     neg["years_offer"] = yrs
 
-    # Avaliação do treinador
     score = (ratio - 0.85) * 100.0 + (10.0 if accept_promises else -18.0) + (5.0 if yrs >= neg["years_asked"] else -8.0)
     if state["metrics"]["governanca"] >= 65:
         score += 5.0
@@ -308,7 +307,6 @@ def counter_coach_negotiation(state: dict, salary_offer: float, years_offer: int
         fb["coach_negotiation"] = None
         return False, f"{name} considerou a contraproposta insuficiente e encerrou as negociações."
 
-    # Técnico cede um pouco e faz última pedida
     new_ask = round(max(sal, asked * 0.94), 2)
     neg["salary_asked"] = new_ask
     neg["coach_reply"] = (
@@ -333,36 +331,43 @@ def finalize_coach_negotiation(state: dict) -> tuple[bool, str]:
             f"(multa atual R$ {neg['current_coach_multa']:.1f} mi + rescisão clube anterior R$ {neg['club_release_clause']:.1f} mi)."
         )
 
-    fin["cash"] = round(fin["cash"] - total_cost, 2)
-    fin["dre_ytd"]["operacao_futebol"] = round(fin["dre_ytd"]["operacao_futebol"] + total_cost, 2)
-    fin["cf_ytd"]["saidas_operacional"] = round(fin["cf_ytd"]["saidas_operacional"] + total_cost, 2)
-    fin["ytd_exp"]["Operação do futebol"] = round(fin["ytd_exp"].get("Operação do futebol", 0.0) + total_cost, 2)
+    if total_cost > 0:
+        fin["cash"] = round(fin["cash"] - total_cost, 2)
+        fin["dre_ytd"]["operacao_futebol"] = round(fin["dre_ytd"]["operacao_futebol"] + total_cost, 2)
+        fin["cf_ytd"]["saidas_operacional"] = round(fin["cf_ytd"]["saidas_operacional"] + total_cost, 2)
+        fin["ytd_exp"]["Operação do futebol"] = round(fin["ytd_exp"].get("Operação do futebol", 0.0) + total_cost, 2)
 
     old_coach = deepcopy(fb["coach"])
     cand = deepcopy(neg["candidate"])
     cand["salary"] = round(float(neg["salary_asked"]), 2)
     cand["contract_end"] = state["season"] + int(neg["years_asked"])
     cand["confidence"] = 78
+    cand["satisfaction"] = 78
+    cand["is_interim"] = False
+    cand["rounds_below_20"] = 0
+    cand["warned_below_35"] = False
+    cand["pending_replacements"] = []
+    cand["friction_log"] = []
     cand["promises"] = [p["id"] for p in neg.get("promises", [])]
     cand["promises_labels"] = [p["label"] for p in neg.get("promises", [])]
     cand.pop("current_club", None)
     cand.pop("release_clause", None)
     cand.pop("project_stability", None)
 
-    # Devolve ex-treinador do SPFC para o pool livre de mercado!
     pool = fb.setdefault("coach_market", create_initial_coach_market())
     pool = [c for c in pool if c["name"] != cand["name"]]
-    old_coach["current_club"] = None
-    old_coach["release_clause"] = 0.0
-    old_coach["project_stability"] = 0
-    old_coach.setdefault("id", f"c_old_{random.randint(100, 999)}")
-    if not any(c["name"] == old_coach["name"] for c in pool):
-        pool.append(old_coach)
+    if not old_coach.get("is_interim"):
+        old_coach["current_club"] = None
+        old_coach["release_clause"] = 0.0
+        old_coach["project_stability"] = 0
+        old_coach.setdefault("id", f"c_old_{random.randint(100, 999)}")
+        if not any(c["name"] == old_coach["name"] for c in pool):
+            pool.append(old_coach)
     fb["coach_market"] = pool
 
     fb["coach"] = cand
     fb["coach_negotiation"] = None
-    # Registra promessas nas flags de comunicação procedural
+    refresh_coach_trusted_players(state)
     c_flags = state.setdefault("communication_flags", {})
     for pid in cand["promises"]:
         c_flags[f"coach_promise_{pid}"] = state["date"]
@@ -371,7 +376,7 @@ def finalize_coach_negotiation(state: dict) -> tuple[bool, str]:
     msg = (
         f"NOVO TREINADOR: {cand['name']} ({cand['preferred_formation']}, {prof}) assinou até {cand['contract_end']} "
         f"por R$ {cand['salary'] * 1000:.0f}k/mês (custo total multas: R$ {total_cost:.1f} mi). "
-        f"{old_coach['name']} dispensado."
+        f"{old_coach['name']} deixou o comando."
     )
     return True, msg
 
@@ -383,3 +388,319 @@ def cancel_coach_negotiation(state: dict) -> tuple[bool, str]:
     if not neg:
         return True, "Nenhuma negociação ativa."
     return True, f"Negociação com {neg['coach_name']} encerrada."
+
+
+# ---------------------------------------------------------------- v8.0: Atrito, Homens de Confiança e Pedido de Demissão
+def coach_satisfaction_status(sat: int) -> dict:
+    s = int(sat)
+    if s >= 65:
+        return {"state": "ALINHADO", "label": "Alinhado com a Diretoria", "tone": "good"}
+    if s >= 35:
+        return {"state": "DESCONFORTO", "label": "Desconforto / Atenção", "tone": "blue"}
+    if s >= 20:
+        return {"state": "TENSAO", "label": "Tensão Visível (< 35)", "tone": "warn"}
+    if s >= 10:
+        return {"state": "RISCO_DEMISSAO", "label": "Risco de Pedido de Demissão (< 20)", "tone": "bad"}
+    return {"state": "RUPTURA", "label": "PONTO DE RUPTURA (< 10 • Risco de Explosão na Imprensa)", "tone": "bad"}
+
+
+def ensure_coach_v8(state: dict) -> dict:
+    coach = state["football"]["coach"]
+    base_sat = int(coach.get("satisfaction", coach.get("confidence", 72)))
+    coach["satisfaction"] = max(0, min(100, base_sat))
+    coach["confidence"] = coach["satisfaction"]
+    coach.setdefault("is_interim", False)
+    coach.setdefault("trusted_player_ids", [])
+    coach.setdefault("pending_replacements", [])
+    coach.setdefault("rounds_below_20", 0)
+    coach.setdefault("warned_below_35", False)
+    coach.setdefault("friction_log", [])
+    if not coach["trusted_player_ids"]:
+        refresh_coach_trusted_players(state)
+    return coach
+
+
+def refresh_coach_trusted_players(state: dict) -> list[int]:
+    """Define os 6–7 Jogadores de Confiança / Inegociáveis do treinador (titularidade, OVR e rendimento)."""
+    fb = state["football"]
+    coach = fb["coach"]
+    slots = data.FORMATIONS.get(coach.get("preferred_formation", "4-3-3"), data.FORMATIONS["4-3-3"])
+    needed_pos = set(slots)
+    avail = [p for p in fb["squad"] if not p.get("separated")]
+    if not avail:
+        coach["trusted_player_ids"] = []
+        return []
+
+    def pillar_score(p: dict) -> float:
+        avg_r = (float(p.get("rating_sum_season", 0.0)) / max(1, int(p.get("rated_apps_season", 0)))) if p.get("rated_apps_season") else 6.8
+        pos_bonus = 2.5 if p["pos"] in needed_pos else 0.0
+        vet_bonus = 1.5 if (coach.get("youth_trust", 70) < 55 and p["age"] >= 27) else (1.5 if (coach.get("youth_trust", 70) >= 76 and p.get("cotia")) else 0.0)
+        return p["ovr"] * 1.15 + (avg_r - 6.5) * 4.5 + min(4.0, p.get("apps", 0) * 0.15) + pos_bonus + vet_bonus
+
+    ranked = sorted(avail, key=pillar_score, reverse=True)
+    # Pega os principais pilares (OVR >= 71 ou top 6 do elenco)
+    trusted = [p["id"] for p in ranked if p["ovr"] >= 71][:7]
+    if len(trusted) < 5:
+        trusted = [p["id"] for p in ranked[:6]]
+    coach["trusted_player_ids"] = trusted
+    return trusted
+
+
+def _push_inbox_alert(state: dict, subject: str, body: str, sender_name: str, sender_role: str) -> None:
+    mid = int(state.get("next_msg_id", 1))
+    state["next_msg_id"] = mid + 1
+    state.setdefault("messages", []).insert(0, {
+        "id": mid,
+        "date": state["date"],
+        "read": False,
+        "status": "informativa",
+        "reply_note": None,
+        "sender_type": "tecnico",
+        "sender_name": sender_name,
+        "sender_role": sender_role,
+        "subject": subject,
+        "body": body,
+        "deep_link": {"label": "Ver Relação com Técnico →", "screen": "tecnico", "sub": "tatica"},
+        "choices": [],
+    })
+    state["messages"] = state["messages"][:40]
+
+
+def adjust_coach_satisfaction(state: dict, delta: int, reason: str, send_inbox_on_alert: bool = True) -> list[str]:
+    """Altera `coachSatisfaction` (0–100), registra histórico de atrito e dispara alertas privados quando < 35."""
+    coach = ensure_coach_v8(state)
+    if coach.get("is_interim"):
+        return []
+    old_sat = int(coach["satisfaction"])
+    new_sat = max(0, min(100, old_sat + int(delta)))
+    coach["satisfaction"] = new_sat
+    coach["confidence"] = new_sat
+
+    if delta != 0:
+        log = coach.setdefault("friction_log", [])
+        log.insert(0, {"date": state["date"], "delta": int(delta), "sat": new_sat, "reason": reason})
+        coach["friction_log"] = log[:10]
+
+    notes = []
+    if new_sat >= 38:
+        coach["warned_below_35"] = False
+    if new_sat >= 20:
+        coach["rounds_below_20"] = 0
+
+    if send_inbox_on_alert and new_sat < 35 and (old_sat >= 35 or (new_sat < 20 and old_sat >= 20)):
+        coach["warned_below_35"] = True
+        tone_hdr = "ULTIMATO DE BASTIDOR" if new_sat < 20 else "ALERTA PRIVADO DURO"
+        subj = f"[{tone_hdr}] Insatisfação grave de {coach['name']} ({new_sat}/100)"
+        body = (
+            f"Presidente, solicitei esta conversa reservada porque nosso ambiente de trabalho chegou ao limite "
+            f"(Satisfação atual: {new_sat}/100 — último episódio: {reason}). "
+            + (
+                "Se continuarmos desmontando o time ou descumprindo o combinado, entregarei meu cargo a qualquer rodada."
+                if new_sat < 20 else
+                "Preciso de respaldo real, reposição das peças vendidas e coerência no planejamento esportivo."
+            )
+        )
+        _push_inbox_alert(state, subj, body, coach["name"], "Treinador Principal • CT da Barra Funda")
+        notes.append(f"{tone_hdr}: {coach['name']} enviou cobrança dura na Caixa de Entrada (Satisfação {new_sat}/100)!")
+    return notes
+
+
+def register_trusted_player_departure(state: dict, player: dict, departure_kind: str) -> list[str]:
+    """Penaliza `coachSatisfaction` ao negociar/afastar/rescindir peça de confiança sem reposição prévia."""
+    coach = ensure_coach_v8(state)
+    if coach.get("is_interim"):
+        return []
+    trusted_ids = set(coach.get("trusted_player_ids", []))
+    if player["id"] not in trusted_ids:
+        return []
+
+    coach["trusted_player_ids"] = [pid for pid in coach["trusted_player_ids"] if pid != player["id"]]
+    hit = -16 if player["ovr"] >= 74 else -13
+    if departure_kind == "emprestimo":
+        hit = -10
+    elif departure_kind == "afastamento":
+        hit = -14
+
+    notes = adjust_coach_satisfaction(
+        state, hit, f"Saída/afastamento de peça de confiança ({player['name']}, {player['pos']} OVR {player['ovr']}) sem aval",
+    )
+    # Registra exigência concreta de reposição na mesma posição em até 45 dias!
+    coach.setdefault("pending_replacements", []).append({
+        "pos": player["pos"],
+        "min_ovr": max(70, int(player["ovr"]) - 2),
+        "lost_name": player["name"],
+        "days_left": 45,
+    })
+    _push_inbox_alert(
+        state,
+        f"Cobrança de Reposição Imediata — vaga de {player['name']} ({player['pos']})",
+        (
+            f"Perder {player['name']} ({player['pos']}, OVR {player['ovr']}) desmonta a espinha dorsal do time ({hit} Satisfação → {coach['satisfaction']}/100). "
+            f"Exijo a contratação de um {player['pos']} de nível equivalente (OVR ≥ {max(70, int(player['ovr']) - 2)}) em até 45 dias."
+        ),
+        coach["name"],
+        "Treinador Principal • CT da Barra Funda",
+    )
+    notes.append(
+        f"ATRITO NO CT: {player['name']} era Homem de Confiança de {coach['name']} ({hit} Satisfação → {coach['satisfaction']}/100; "
+        f"reposição de {player['pos']} OVR ≥ {max(70, int(player['ovr']) - 2)} cobrada em 45 dias)!"
+    )
+    refresh_coach_trusted_players(state)
+    return notes
+
+
+def fulfill_replacement_on_signing(state: dict, new_player: dict) -> str | None:
+    """Verifica se um reforço contratado atende uma cobrança de reposição pendente do treinador."""
+    coach = ensure_coach_v8(state)
+    reqs = coach.get("pending_replacements", [])
+    if not reqs:
+        return None
+    matched_idx = next(
+        (i for i, r in enumerate(reqs) if r["pos"] == new_player["pos"] and new_player["ovr"] >= r["min_ovr"]),
+        None,
+    )
+    if matched_idx is None:
+        return None
+    done = reqs.pop(matched_idx)
+    adjust_coach_satisfaction(
+        state, +6, f"Reposição cumprida ({new_player['name']} p/ vaga de {done['lost_name']})", send_inbox_on_alert=False,
+    )
+    refresh_coach_trusted_players(state)
+    return (
+        f"{coach['name']} aprovou {new_player['name']} como reposição à altura de {done['lost_name']} "
+        f"(+6 Satisfação → {coach['satisfaction']}/100)!"
+    )
+
+
+def _execute_coach_resignation(state: dict, with_press_blast: bool) -> list[str]:
+    """Executa pedido de demissão do treinador SEM multa rescisória (com ou sem explosão na imprensa) e assume interino."""
+    from . import commercial as _com, politics as _pol
+
+    fb = state["football"]
+    old_coach = deepcopy(fb["coach"])
+    c_name = old_coach["name"]
+    notes = []
+
+    if with_press_blast:
+        trust_hit = _com.apply_trust_shock(state, -9.5)
+        state["metrics"]["torcida"] = max(5, state["metrics"]["torcida"] - 6)
+        state["politics"]["impeachment_risk"] = min(100, state["politics"]["impeachment_risk"] + 7)
+        for fac in state["politics"]["factions"]:
+            _pol.shift_faction_support(state, fac["id"], -4.5 if fac["id"] != "oposicao" else -7.0)
+
+        headline = (
+            f"BOMBA NO MORUMBIS! {c_name} dispara contra a gestão em coletiva ('desmonte de elenco e promessas quebradas') "
+            f"e PEDE DEMISSÃO sem multa! (Confiança {trust_hit:+.1f} • Apoio CD em queda • Milton Cruz assume interinamente)."
+        )
+        _push_inbox_alert(
+            state,
+            f"CRISE INSTITUCIONAL: {c_name} ataca a diretoria na imprensa e entrega o cargo!",
+            (
+                f"Em entrevista explosiva após deixar o CT, {c_name} acusou a Presidência de interferência, falta de palavra "
+                f"nas reposições e metas incompatíveis com o investimento. O episódio derrubou a Confiança Geral ({trust_hit:+.1f}), "
+                f"agitou conselheiros da oposição e deixou a equipe sob comando interino sem custo de multa rescisória. "
+                f"Contrate um novo treinador em 'Técnico & Tática → Mercado'."
+            ),
+            "Assessoria de Imprensa & Chefe de Gabinete",
+            "Gabinete da Presidência • MorumBIS",
+        )
+        notes.append(headline)
+    else:
+        state["metrics"]["torcida"] = max(5, state["metrics"]["torcida"] - 3)
+        headline = (
+            f"PEDIDO DE DEMISSÃO: desgastado com a diretoria (Satisfação {old_coach.get('satisfaction', 12)}/100), "
+            f"{c_name} entregou o cargo sem cobrar multa rescisória. Auxiliar permanente assume interinamente!"
+        )
+        _push_inbox_alert(
+            state,
+            f"Carta de Demissão: {c_name} entrega o cargo sem multa rescisória",
+            (
+                f"Alegando desgaste acumulado na condução do departamento de futebol, {c_name} formalizou seu pedido de demissão "
+                f"sem ônus rescisório ao São Paulo FC. O auxiliar fixo Milton Cruz assume interinamente até a contratação de um novo técnico."
+            ),
+            c_name,
+            "Ex-Treinador • Desligamento Voluntário",
+        )
+        notes.append(headline)
+
+    # Devolve o técnico demissionário ao pool livre
+    pool = fb.setdefault("coach_market", create_initial_coach_market())
+    old_coach["current_club"] = None
+    old_coach["release_clause"] = 0.0
+    old_coach["project_stability"] = 0
+    old_coach.setdefault("id", f"c_res_{random.randint(100, 999)}")
+    if not any(c["name"] == c_name for c in pool):
+        pool.append(old_coach)
+
+    # Assume auxiliar permanente interino (sem multa para substituir!)
+    fb["coach"] = {
+        "name": "Milton Cruz (Interino)",
+        "age": 62,
+        "nationality": "Brasil",
+        "tatica": 68,
+        "motivacao": 71,
+        "gestao_elenco": 70,
+        "adaptability": 60,
+        "youth_trust": 70,
+        "preferred_formation": "4-2-3-1",
+        "secondary_formations": ["4-4-2", "4-3-3"],
+        "preferred_style": "equilibrado",
+        "preferred_mentality": "balanceada",
+        "salary": 0.25,
+        "contract_end": state["season"],
+        "confidence": 70,
+        "satisfaction": 70,
+        "is_interim": True,
+        "trusted_player_ids": [],
+        "pending_replacements": [],
+        "rounds_below_20": 0,
+        "warned_below_35": False,
+        "friction_log": [],
+        "promises": [],
+        "promises_labels": [],
+        "bio": "Comissão técnica permanente do clube comandando interinamente até a chegada do novo treinador efetivo (substituição sem multa).",
+    }
+    return notes
+
+
+def tick_coach_promises_and_resignation(state: dict, days: int = 1, after_match: bool = False) -> list[str]:
+    """Atualiza prazos de reposição prometida e avalia a máquina de estados de pedido de demissão (<20 e <10)."""
+    coach = ensure_coach_v8(state)
+    if coach.get("is_interim"):
+        return []
+    notes = []
+
+    # 1. Contagem regressiva de reposições cobradas
+    still_pending = []
+    for req in coach.get("pending_replacements", []):
+        req["days_left"] = int(req.get("days_left", 45)) - int(days)
+        if req["days_left"] <= 0:
+            n_exp = adjust_coach_satisfaction(
+                state, -10, f"Prazo esgotado sem repor a saída de {req['lost_name']} ({req['pos']})",
+            )
+            notes.extend(n_exp)
+            notes.append(
+                f"PROMESSA DESCUMPRIDA: esgotou o prazo de 45 dias sem repor {req['lost_name']} ({req['pos']}) → -10 Satisfação de {coach['name']}!"
+            )
+        else:
+            still_pending.append(req)
+    coach["pending_replacements"] = still_pending
+
+    # 2. Avaliação por rodada de < 20 (chance crescente) e < 10 (ponto de ruptura + explosão na imprensa!)
+    if after_match:
+        sat = int(coach["satisfaction"])
+        if sat < 10:
+            coach["rounds_below_20"] = int(coach.get("rounds_below_20", 0)) + 1
+            rupture_prob = min(0.85, 0.36 + (10 - sat) * 0.05 + coach["rounds_below_20"] * 0.04)
+            if random.random() < rupture_prob:
+                # Personalidade teimosa/intensa (baixa adaptabilidade ou alta motivação) tem maior chance de explodir na coletiva!
+                press_prob = 0.78 if coach.get("adaptability", 60) < 50 else 0.48
+                notes.extend(_execute_coach_resignation(state, with_press_blast=(random.random() < press_prob)))
+        elif sat < 20:
+            coach["rounds_below_20"] = int(coach.get("rounds_below_20", 0)) + 1
+            resign_prob = min(0.45, 0.04 + coach["rounds_below_20"] * 0.03)
+            if random.random() < resign_prob:
+                notes.extend(_execute_coach_resignation(state, with_press_blast=False))
+
+    return notes
+

@@ -126,18 +126,37 @@ def create_initial_commercial() -> dict:
         "stadium_spots": deepcopy(STADIUM_SPOTS_INITIAL),
         "pending_offers": [],
         "shows_history": [],
-        "next_home_alt_stadium": 0,  # nº de próximos jogos em casa deslocados por shows
-        "relevancia_nacional": 88.0,  # Pilar R (SPFC: 3ª/4ª maior torcida e alcance nacional)
-        "confianca_geral": 58.0,      # Pilar C (credibilidade dinâmica da gestão)
-        "cabinet_trust_mod": 0.0,     # ajuste acumulado via decisões de Eventos de Gabinete
+        "next_home_alt_stadium": 0,   # nº de próximos jogos em casa deslocados por shows
+        "relevancia_nacional": 88.0,   # Pilar R (SPFC: 3ª/4ª maior torcida e alcance nacional)
+        "confianca_geral": 48.0,       # Pilar C efetivo (inércia reputacional; RC inicial ≈ 61,2)
+        "target_confianca": 48.0,      # C_alvo estrutural para convergência lenta plurianual
+        "consecutive_sound_months": 0, # meses seguidos de solvência + governança alta
+        "cabinet_trust_mod": 0.0,      # ajuste acumulado via decisões de Eventos de Gabinete
+        "last_trust_delta": 0.0,
         "last_cycle_proposals": 0,
         "last_prospect_date": None,
         "next_offer_id": 1,
     }
 
 
-def evaluate_commercial_rating(state: dict) -> dict:
-    """Calcula os pilares C (Confiança Geral), R (Relevância Nacional), RC, λ_prop e diagnósticos."""
+def apply_trust_shock(state: dict, raw_delta: float) -> float:
+    """Aplica choque reputacional imediato (assimétrico: ganhar confiança tem retorno decrescente; perder é rápido)."""
+    com = state["commercial"]
+    cur_c = float(com.get("confianca_geral", 48.0))
+    d = float(raw_delta)
+    if d > 0:
+        # Retornos marginais decrescentes mesmo em boas decisões pontuais
+        damp = max(0.22, 0.55 * (1.0 - cur_c / 115.0))
+        eff = round(d * damp, 2)
+    else:
+        eff = round(d * 0.5, 2)  # v8: choque direto amortecido; o restante pesa via C_alvo (cabinet_trust_mod)
+    com["confianca_geral"] = round(_clamp(cur_c + eff, 5.0, 98.0), 2)
+    com["cabinet_trust_mod"] = round(_clamp(float(com.get("cabinet_trust_mod", 0.0)) + d * 0.35, -18.0, 14.0), 2)
+    return eff
+
+
+def _compute_fundamental_target_trust(state: dict) -> tuple[float, dict]:
+    """Calcula a Confiança-Alvo (C_alvo) de longo prazo considerando liquidez, alavancagem real, governança e campo."""
     from . import finance as _fin
 
     com = state["commercial"]
@@ -148,6 +167,7 @@ def evaluate_commercial_rating(state: dict) -> dict:
 
     ilc = _fin.compute_ilc(fin)
     bsum = _fin.budget_summary(state)
+    net_debt = max(0.0, _fin.total_debt(fin) - float(fin.get("cash", 0.0)))
 
     # 1. Governança & Transparência (30%)
     gov_score = float(met["governanca"])
@@ -157,53 +177,135 @@ def evaluate_commercial_rating(state: dict) -> dict:
         gov_score += 7.0
     gov_score = _clamp(gov_score, 5.0, 100.0)
 
-    # 2. Saúde Financeira & Pagamento em Dia (40%)
-    fin_score = min(98.0, ilc["ilc"] * 105.0)
+    # 2. Saúde Financeira, Pagamento em Dia & Alavancagem Estrutural (42%)
+    liq_part = min(94.0, ilc["ilc"] * 92.0)
+    # Dívida líquida próxima de R$ 950 mi trava o teto financeiro até desalavancar de verdade!
+    debt_part = _clamp(96.0 - (max(0.0, net_debt - 180.0) / 11.2), 18.0, 96.0)
+    fin_score = 0.52 * liq_part + 0.48 * debt_part
     fin_score -= min(55.0, fin["salary_delay_months"] * 22.0)
     if fin.get("transfer_ban"):
-        fin_score -= 24.0
+        fin_score -= 26.0
     if not fin.get("cnd_valid", True):
-        fin_score -= 18.0
+        fin_score -= 20.0
     if bsum.get("estourado"):
         fin_score -= 10.0
-    fin_score += (5.5 - fin["macro"]["spread_risco_anual"]) * 5.0
+    fin_score += (5.5 - fin["macro"]["spread_risco_anual"]) * 4.5
     fin_score = _clamp(fin_score, 5.0, 100.0)
 
-    # 3. Torcida & Momento Esportivo (15%)
-    sport_score = float(met["torcida"]) + min(15.0, len(state["football"].get("titles", [])) * 5.0)
+    # 3. Torcida & Competitividade Esportiva (15%)
+    sport_score = float(met["torcida"]) * 0.88 + min(18.0, len(state["football"].get("titles", [])) * 4.5)
     if state["football"]["competitions"]["continental"]["name"] == "Libertadores":
-        sport_score += 6.0
+        sport_score += 7.0
     sport_score = _clamp(sport_score, 5.0, 100.0)
 
-    # 4. Estabilidade Institucional & Diretoria Comercial (15%)
+    # 4. Estabilidade Institucional & Diretoria Comercial (13%)
     exec_com = next((e for e in pol["executives"] if e["role"] == "comercial"), None)
     exec_adj = ((exec_com["skill"] - 65) * 0.35) if exec_com else -5.0
-    pol_score = _clamp(100.0 - pol["impeachment_risk"] * 1.1 + exec_adj, 5.0, 100.0)
+    pol_score = _clamp(96.0 - pol["impeachment_risk"] * 1.1 + exec_adj, 5.0, 100.0)
 
-    cab_trust = float(com.get("cabinet_trust_mod", 0.0))
-    C = round(_clamp(0.30 * gov_score + 0.40 * fin_score + 0.15 * sport_score + 0.15 * pol_score + cab_trust, 1.0, 100.0), 1)
+    streak_bonus = min(9.0, float(com.get("consecutive_sound_months", 0)) * 0.22)
+    cab_mod = _clamp(float(com.get("cabinet_trust_mod", 0.0)), -18.0, 14.0)
+    target_c = _clamp(
+        0.30 * gov_score + 0.42 * fin_score + 0.15 * sport_score + 0.13 * pol_score + streak_bonus + cab_mod * 0.5,
+        5.0, 98.0,
+    )
+    return round(target_c, 1), {
+        "governanca": round(gov_score, 1),
+        "financeiro": round(fin_score, 1),
+        "esportivo": round(sport_score, 1),
+        "institucional": round(pol_score, 1),
+    }
+
+
+def _monthly_upward_trust_cap(cur_c: float) -> float:
+    """Teto mensal de ganho de Confiança com retornos marginais decrescentes (3–5 anos p/ RC 60 -> 85)."""
+    if cur_c < 58.0:
+        return 0.72
+    if cur_c < 70.0:
+        return 0.52
+    if cur_c < 80.0:
+        return 0.36
+    return 0.22
+
+
+def advance_commercial_trust_monthly(state: dict) -> float:
+    """Evolui mensalmente a Confiança Geral (C) em direção ao C_alvo com inércia reputacional realista."""
+    from . import finance as _fin
+
+    com = state["commercial"]
+    fin = state["finance"]
+    ilc = _fin.compute_ilc(fin)
+
+    sound = (
+        fin.get("salary_delay_months", 0) == 0
+        and not fin.get("transfer_ban")
+        and fin.get("cnd_valid", True)
+        and not ilc["crisis"]
+        and state["metrics"]["governanca"] >= 60
+    )
+    if sound:
+        com["consecutive_sound_months"] = int(com.get("consecutive_sound_months", 0)) + 1
+    else:
+        com["consecutive_sound_months"] = max(0, int(com.get("consecutive_sound_months", 0)) - 4)
+
+    # Decaimento suave de choques antigos de gabinete
+    com["cabinet_trust_mod"] = round(float(com.get("cabinet_trust_mod", 0.0)) * 0.94, 2)
+
+    target_c, _ = _compute_fundamental_target_trust(state)
+    com["target_confianca"] = target_c
+    cur_c = float(com.get("confianca_geral", 48.0))
+
+    if target_c >= cur_c:
+        cap = _monthly_upward_trust_cap(cur_c)
+        if target_c - cur_c > 10.0:
+            cap = max(cap, 1.3)  # recuperação de C deprimido abaixo do fundamento é mais rápida
+        raw_step = (target_c - cur_c) * 0.13
+        delta = min(cap, raw_step)
+        if not sound:
+            delta = min(delta, 0.10)
+    else:
+        # Perda de credibilidade no mercado é rápida em crises/atrasos
+        delta = max(-4.2, (target_c - cur_c) * 0.32)
+
+    new_c = round(_clamp(cur_c + delta, 5.0, 98.0), 2)
+    com["confianca_geral"] = new_c
+    com["last_trust_delta"] = round(new_c - cur_c, 2)
+    return com["last_trust_delta"]
+
+
+def evaluate_commercial_rating(state: dict) -> dict:
+    """Calcula os pilares C efetivo (com inércia), C_alvo, R (Relevância Nacional), RC, λ_prop e diagnósticos."""
+    com = state["commercial"]
+    target_c, comps = _compute_fundamental_target_trust(state)
+    com["target_confianca"] = target_c
+
+    C = round(_clamp(float(com.get("confianca_geral", 48.0)), 1.0, 100.0), 1)
     R = round(_clamp(float(com.get("relevancia_nacional", 88.0)), 1.0, 100.0), 1)
-    com["confianca_geral"] = C
 
     RC = compute_commercial_rating(C, R)
-    lam_cycle = compute_proposal_lambda(C, R, lam_max=6.0)
+    target_rc = compute_commercial_rating(target_c, R)
+    lam_cycle = compute_proposal_lambda(C, R, lam_max=5.5)
     val_mult_pct = round(((RC / 100.0) ** 1.15) * 100.0, 1)
 
-    if RC >= 78:
+    if RC >= 80:
         tier_label, tone = "Premium (Alta Monetização)", "good"
-    elif RC >= 60:
+    elif RC >= 62:
         tier_label, tone = "Competitivo (Em Consolidação)", "blue"
-    elif RC >= 45:
+    elif RC >= 46:
         tier_label, tone = "Desvalorizado (Desconfiança)", "warn"
     else:
         tier_label, tone = "Crise de Credibilidade", "bad"
 
-    # Benchmark didático: mostra como credibilidade supera marca mal gerida
-    bench_pro = compute_commercial_rating(85.0, 82.0)   # clube de torcida menor mas gestão nota 85
-    bench_crisis = compute_commercial_rating(25.0, R)   # gigante em crise de credibilidade
+    bench_pro = compute_commercial_rating(85.0, 82.0)
+    bench_crisis = compute_commercial_rating(25.0, R)
 
     return {
         "confianca": C,
+        "target_confianca": target_c,
+        "target_rc": target_rc,
+        "monthly_trust_cap": _monthly_upward_trust_cap(C),
+        "last_trust_delta": float(com.get("last_trust_delta", 0.0)),
+        "consecutive_sound_months": int(com.get("consecutive_sound_months", 0)),
         "relevancia": R,
         "rc": RC,
         "tier_label": tier_label,
@@ -211,12 +313,7 @@ def evaluate_commercial_rating(state: dict) -> dict:
         "lambda_cycle": lam_cycle,
         "lambda_monthly": round(lam_cycle / 3.0, 2),
         "value_capture_pct": val_mult_pct,
-        "components": {
-            "governanca": round(gov_score, 1),
-            "financeiro": round(fin_score, 1),
-            "esportivo": round(sport_score, 1),
-            "institucional": round(pol_score, 1),
-        },
+        "components": comps,
         "benchmarks": {
             "gestao_elite_rc": bench_pro,
             "crise_marca_rc": bench_crisis,

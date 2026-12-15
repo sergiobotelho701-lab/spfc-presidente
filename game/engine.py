@@ -23,9 +23,9 @@ SAVE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 SAVE_FILE = os.path.join(SAVE_DIR, "save_spfc.json")
 
 
-def ensure_v7_compat(state: dict) -> dict:
-    """Garante compatibilidade total com saves v5/v6 ao migrar para v7."""
-    state["schema_version"] = 7
+def ensure_v8_compat(state: dict) -> dict:
+    """Garante compatibilidade total com saves v5–v7 ao migrar para v8 (core econômico, contratos, scout, técnico)."""
+    state["schema_version"] = 8
     cab = state.setdefault("cabinet", cabinet_events.create_initial_cabinet_state())
     cab.setdefault("pending_queue", [])
     cab.setdefault("pressure_regime", "normal")
@@ -82,13 +82,21 @@ def ensure_v7_compat(state: dict) -> dict:
     coach.setdefault("promises", [])
     coach.setdefault("promises_labels", [])
 
-    scout_system.ensure_scout_v7(state)
+    state.setdefault("club_game_model", "pressao_alta")
+    scout_system.ensure_scout_v8(state)
 
     for p in fb.get("squad", []):
         p.setdefault("transfer_listed", False)
         p.setdefault("loan_listed", False)
         p.setdefault("separated", False)
         p.setdefault("unhappy_reason", None)
+        # v8.0 — tenure, desempenho e ciclo de contratos
+        p.setdefault("signed_date", "2026-01-01")
+        p.setdefault("apps_since_signed", 20)
+        p.setdefault("rating_sum_season", 0.0)
+        p.setdefault("rated_apps_season", 0)
+        p.setdefault("pre_contract_club", None)
+        p.setdefault("pre_contract_date", None)
     for y in fb.get("cotia_academy", []):
         y.setdefault("contract_end", state["season"] + 2)
         y.setdefault("months_ready_waiting", 0)
@@ -140,17 +148,34 @@ def ensure_v7_compat(state: dict) -> dict:
     for o in com.get("pending_offers", []):
         o.setdefault("days_left", 14)
     state["finance"].setdefault("cabinet_monthly_cost_delta", 0.0)
+
+    # v8.0 — Core econômico: histórico plurianual, inflação de custos, staff fixo
+    fin = state["finance"]
+    fin.setdefault("cost_inflation_index", 1.0)
+    fin.setdefault("staff_support_monthly", 3.80)
+    fin.setdefault("financial_history", {})
+    fin.setdefault("sporting_targets_ack", {})
+    fin["budget_targets"].setdefault("copa_brasil_min_stage", 2)
+    fin["budget_targets"].setdefault("continental_min_stage", 1)
+    fin["budget_targets"].setdefault("brasileirao_max_pos", 6)
+    coaches.ensure_coach_v8(state)
     return state
 
 
-ensure_v6_compat = ensure_v7_compat
+ensure_v7_compat = ensure_v8_compat
+ensure_v6_compat = ensure_v8_compat
 
 
-def new_game(president_name: str = data.PRESIDENT_DEFAULT, vice_name: str = data.VICE_DEFAULT) -> dict:
+def new_game(
+    president_name: str = data.PRESIDENT_DEFAULT,
+    vice_name: str = data.VICE_DEFAULT,
+    club_game_model: str = "pressao_alta",
+) -> dict:
     pol = politics.create_initial_politics(president_name, vice_name)
 
     state = {
-        "schema_version": 7,
+        "schema_version": 8,
+        "club_game_model": club_game_model if club_game_model in scout_system.GAME_MODELS else "pressao_alta",
         "president": president_name,
         "vice": vice_name,
         "date": data.START_DATE,
@@ -192,13 +217,19 @@ def new_game(president_name: str = data.PRESIDENT_DEFAULT, vice_name: str = data
             }
         ],
     }
+    if state["football"].get("scout", {}).get("club_plan") is not None:
+        state["football"]["scout"]["club_plan"]["game_model"] = state["club_game_model"]
+    ensure_v8_compat(state)
+    scout_system.ensure_scout_v8(state)
     football.refresh_monthly_scout_report(state)
     commercial.evaluate_commercial_rating(state)
     commercial.generate_spot_offer(state, "shirt", "mangas", manual=False)
+    coaches.refresh_coach_trusted_players(state)
+    football.check_contract_milestones_monthly(state)
     nxt = football.get_next_fixture(state)
     if nxt:
         refereeing.get_or_assign_next_referee(state, nxt)
-    return ensure_v7_compat(state)
+    return state
 
 
 def add_news(state: dict, cat: str, text: str) -> None:
@@ -219,14 +250,14 @@ def load_game() -> dict | None:
         with open(SAVE_FILE, "r", encoding="utf-8") as f:
             st = json.load(f)
         if (
-            st.get("schema_version") not in (5, 6, 7)
+            st.get("schema_version") not in (5, 6, 7, 8)
             or "dre_ytd" not in st.get("finance", {})
             or "clubs" not in st.get("football", {})
             or "relevancia_nacional" not in st.get("commercial", {})
             or not st.get("politics", {}).get("councilors")
         ):
             return None
-        return ensure_v7_compat(st)
+        return ensure_v8_compat(st)
     except Exception:
         return None
 
@@ -359,7 +390,7 @@ def compute_blocking_tasks(state: dict) -> list[dict]:
 
 def advance_next(state: dict) -> dict:
     """Avança dia a dia até o próximo jogo do São Paulo, fechamento mensal, sessão de votação, evento ou máx. 7 dias."""
-    ensure_v7_compat(state)
+    ensure_v8_compat(state)
     if state.get("game_over"):
         return {"ok": False, "messages": ["O mandato foi encerrado. Inicie um novo mandato para jogar novamente."]}
     if state.get("active_event"):
@@ -406,6 +437,10 @@ def advance_next(state: dict) -> dict:
         cab_ticks = cabinet_events.tick_cabinet_daily(state)
         if cab_ticks:
             log_msgs.extend(cab_ticks)
+            stop = True
+        for cm_ in coaches.tick_coach_promises_and_resignation(state, days=1, after_match=False):
+            log_msgs.append(cm_)
+            add_news(state, "Treinador", cm_)
             stop = True
 
         # 1. Processa todos os jogos agendados para hoje (SPFC + Séries A/B/C/D + Paulistão + CDB + Continentais)
@@ -472,6 +507,16 @@ def advance_next(state: dict) -> dict:
                 log_msgs.append(cnote)
                 add_news(state, "Mercado", cnote)
 
+            # v8.0 — Sinergia/Aderência (evolução lenta 3–4 anos), pilares do técnico e ciclo de contratos
+            scout_system.advance_scout_synergy_monthly(state)
+            coaches.refresh_coach_trusted_players(state)
+            for cn_ in football.check_contract_milestones_monthly(state) or []:
+                log_msgs.append(cn_)
+                add_news(state, "Contratos", cn_)
+            for pn_ in football.process_ai_pre_contracts_monthly(state) or []:
+                log_msgs.append(pn_)
+                add_news(state, "Contratos", pn_)
+
             # Scout multidisciplinar atualiza relatório + Oportunidades de Mercado!
             football.refresh_monthly_scout_report(state)
             cap = football.scout_capacity(state)
@@ -523,7 +568,7 @@ def advance_next(state: dict) -> dict:
 
         # 5. Proposta eventual por jogador (sobe bastante se houver atletas listados p/ venda ou empréstimo!)
         has_listed = any(p.get("transfer_listed") or p.get("loan_listed") for p in state["football"]["squad"])
-        offer_chance = 0.055 if has_listed else 0.025
+        offer_chance = 0.048 if has_listed else 0.016
         if not state.get("game_over") and random.random() < offer_chance:
             off = football.generate_incoming_offer(state)
             if off:
@@ -610,12 +655,28 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
     fb = state["football"]
     st = state["statute"]
 
+    # v8.0 — 1) Contratos vencidos em 31/12 saem do elenco (baixa contábil) ANTES do snapshot
+    for cn_ in football.process_expired_contracts_year_end(state, old_year) or []:
+        notes.append(cn_)
+
     dre_sum = finance.compute_dre_summary(state)
     rec = round(dre_sum["rec_total"], 1)
     net = round(dre_sum["resultado_contabil"], 1)
     exp = round(rec - net, 1)
     cf_net = round(dre_sum["cf_net"], 1)
     debt_end = finance.total_debt(fin)
+
+    # v8.0 — 2) Snapshot imutável do exercício (Balanço, DRE, Fluxo de Caixa, ILC, Dívida, Folha, RC)
+    _aud = (
+        "Sem ressalvas"
+        if state["metrics"]["governanca"] >= 60 and fin["salary_delay_months"] == 0 and fin.get("cnd_valid", True)
+        else "Com ressalvas"
+    )
+    finance.record_annual_financial_snapshot(state, old_year, {
+        "auditoria": _aud,
+        "cf_parecer": "Favorável" if net >= -20 and fin.get("cnd_valid", True) else "Com ressalvas",
+        "ca_parecer": "Favorável" if net >= -40 else "Com recomendações",
+    })
 
     # 1. Arquiva a temporada completa (todas as competições, Séries A/B/C/D, ambas Continentais + finanças)
     snap = football.archive_current_season(state, net, debt_end)
@@ -652,6 +713,18 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
     # 4. Aplica orçamento aprovado ou prorroga pelo IPCA (Art. 135)
     if fin.get("next_budget"):
         fin["budget"] = fin.pop("next_budget")
+        nt = fin.pop("next_budget_targets", None)
+        if nt:
+            bt = fin["budget_targets"]
+            ch, det = nt["chosen"], nt["details"]
+            bt["paulistao_target"] = ch["paulistao"]
+            bt["brasileirao_target"] = ch["brasileirao"]
+            bt["brasileirao_max_pos"] = int(det["brasileirao"].get("max_pos", 6))
+            bt["copa_brasil_target"] = ch["copa_brasil"]
+            bt["copa_brasil_min_stage"] = int(det["copa_brasil"].get("min_stage_idx", 2))
+            bt["continental_target"] = ch["continental"]
+            bt["continental_min_stage"] = max(0, int(det["continental"].get("min_ko_idx", 1)) + 1)
+            bt["expected_bicho_mi"] = nt["expected_bicho_mi"]
         notes.append(f"Orçamento {new_year} aprovado pelo Conselho Deliberativo entrou em vigor!")
     else:
         ipca_mult = 1.0 + fin["macro"]["ipca_anual"] / 100.0
@@ -672,6 +745,11 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
     fin["dre_ytd"] = finance._empty_dre()
     fin["cf_ytd"] = finance._empty_cf()
     fin["budget_targets"]["budget_hole"] = 0.0
+    # v8.0 — inflação anual de custos (IPCA/dissídio) e reset de métricas sazonais de rendimento
+    notes.append(finance.apply_annual_cost_inflation(state))
+    for pl_ in fb["squad"]:
+        pl_["rating_sum_season"] = 0.0
+        pl_["rated_apps_season"] = 0
 
     # 5. Pirâmide Nacional Real: acessos e rebaixamentos A <-> B <-> C <-> D + rotação regional!
     pos = snap["brasileirao"]["spfc_pos"]
@@ -1021,12 +1099,29 @@ def action_release_stale_blocking(state: dict) -> tuple[bool, str]:
     return True, "Nenhuma pendência travada detectada; calendário liberado."
 
 
-def action_submit_annual_budget(state: dict, areas: dict, sales_target: float) -> tuple[bool, list[str]]:
-    ok, notes = finance.submit_annual_budget_draft(state, areas, sales_target)
+def action_submit_annual_budget(
+    state: dict, areas: dict, sales_target: float, sporting_targets: dict | None = None,
+) -> tuple[bool, list[str]]:
+    ok, notes = finance.submit_annual_budget_draft(state, areas, sales_target, sporting_targets)
     for n in notes:
         add_news(state, "Orçamento", n)
     save_game(state)
     return ok, notes
+
+
+def action_supplement_budget_cash(state: dict, rubric_key: str, add_amount: float) -> tuple[bool, str]:
+    """Suplementação orçamentária lastreada em caixa livre legítimo (Art. 106 §3º)."""
+    ok, msg = finance.supplement_budget_from_free_cash(state, rubric_key, add_amount)
+    add_news(state, "Orçamento", msg)
+    save_game(state)
+    return ok, msg
+
+
+def action_negotiate_renewal(state: dict, player_id: int, offered_salary: int | None, years_add: int) -> tuple[bool, str]:
+    ok, msg = football.negotiate_player_renewal(state, player_id, offered_salary, years_add)
+    add_news(state, "Contratos", msg)
+    save_game(state)
+    return ok, msg
 
 
 def action_set_extra_amort(state: dict, monthly_val: float) -> tuple[bool, str]:
@@ -1094,13 +1189,26 @@ def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
         return False, "Este atleta não está no relatório atual do Departamento de Scout."
 
     fee = round(float(target["fee"]), 2)
-    luvas = round(max(1.5, (target["salary"] * 3.0) / 1000.0), 2) if fee == 0.0 else round(fee * 0.08, 2)
-    # Intermediação e comissões (5% a 10% do valor da operação — parcelada ao longo do contrato)
-    comm = (
-        round(fee * random.uniform(0.06, 0.09), 2)
-        if fee > 0.0
-        else round(((target["salary"] * 36.0) / 1000.0) * 0.07, 2)
-    )
+    if target.get("luvas_est") is not None:
+        luvas = round(float(target["luvas_est"]), 2)
+    else:
+        luvas = round(max(1.5, (target["salary"] * 3.0) / 1000.0), 2) if fee == 0.0 else round(fee * 0.08, 2)
+    # Intermediação (7%–9% sobre a taxa + 3 anos de salários) — v8.0
+    comm = round((fee * random.uniform(0.07, 0.09)) + ((target["salary"] * 36.0) / 1000.0) * 0.05, 2)
+
+    # v8.0 — atletas disputados por outros clubes podem recusar o SPFC se a confiança/pagamentos estiverem ruins
+    competing = target.get("competing_clubs") or []
+    if competing and (fin["salary_delay_months"] > 0 or state["commercial"].get("confianca_geral", 60) < 44):
+        if random.random() < random.uniform(0.35, 0.55):
+            rival = random.choice(competing)
+            fb["scout"]["report"] = [m for m in report if m["id"] != player_id]
+            fb["scout"]["opportunities"] = [m for m in opps if m["id"] != player_id]
+            msg = (
+                f"{target['name']} recusou o São Paulo e assinou com {rival}: desconfiança do mercado com a saúde "
+                f"financeira do clube (salários atrasados / baixa Confiança Geral)."
+            )
+            add_news(state, "Mercado", msg); save_game(state)
+            return False, msg
     upfront_fee = round(fee * 0.40, 2)
     upfront_luvas = round(luvas * 0.50, 2)
     upfront_comm = round(comm * 0.30, 2)
@@ -1115,15 +1223,27 @@ def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
     spent = fin["ytd_exp"].get("Contratações", 0.0)
     plan = fin["budget"].get("Contratações", 60.0)
     if spent + fee + luvas > plan * (1.0 + state["statute"]["tolerancia_orcamento_pct"] / 100.0):
+        # v8.0 — caixa livre legítimo destrava a contratação (mérito técnico positivo)
+        has_legit_free_cash = (
+            fin["cash"] - total_upfront >= 30.0
+            and fin["salary_delay_months"] == 0
+            and fin.get("cnd_valid", True)
+            and finance.compute_ilc(fin)["ilc"] >= 0.70
+        )
         res = politics.simulate_ca_vote(
             state, f"Remanejamento Orçamentário para contratar {target['name']} (R$ {fee + luvas:.1f} mi, Art. 106 §3º)",
-            tech_merit=-8.0,
+            tech_merit=(15.0 if has_legit_free_cash else -8.0),
         )
         if not res["approved"]:
             return False, (
                 f"Compra excede o teto de Contratações (R$ {plan:.0f} mi) e o CA NEGOU o remanejamento "
                 f"({res['yes']} x {res['no']}, Art. 106 §3º)."
             )
+        if has_legit_free_cash:
+            extra = round(spent + fee + luvas - plan, 1)
+            fin["budget"]["Contratações"] = round(plan + max(0.0, extra), 1)
+            if isinstance(fin.get("approved_budget"), dict):
+                fin["approved_budget"]["Contratações"] = fin["budget"]["Contratações"]
 
     fin["cash"] = round(fin["cash"] - total_upfront, 2)
     fin["cf_ytd"]["saidas_parcelas_compras"] = round(fin["cf_ytd"]["saidas_parcelas_compras"] + total_upfront, 2)
@@ -1167,8 +1287,14 @@ def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
         "monthly_amort": round(acq_cost / 36.0, 3),
         "fitness": 92, "morale": 82, "injured": 0, "goals": 0, "assists": 0, "apps": 0, "cotia": False,
         "transfer_listed": False, "loan_listed": False, "separated": False, "unhappy_reason": None,
+        "signed_date": state["date"], "apps_since_signed": 0,
+        "rating_sum_season": 0.0, "rated_apps_season": 0,
+        "pre_contract_club": None, "pre_contract_date": None,
     }
     fb["squad"].append(new_p)
+    repl_msg = coaches.fulfill_replacement_on_signing(state, new_p)
+    if repl_msg:
+        add_news(state, "Treinador", repl_msg)
     state["metrics"]["torcida"] = min(100, state["metrics"]["torcida"] + (4 if target["ovr"] >= 75 else 2))
     st_extra = ""
     if target["ovr"] >= 75:
@@ -1211,6 +1337,9 @@ def action_respond_offer(state: dict, offer_id: int, accept: bool) -> tuple[bool
         pl_copy["separated"] = False
         pl_copy["loaned_to"] = off["buyer"]
         pl_copy["return_season"] = state["season"] + 1
+        pl_copy["salary_cov_pct"] = int(off.get("salary_cov_pct", 90))
+        for tn_ in coaches.register_trusted_player_departure(state, pl, "emprestimo") or []:
+            add_news(state, "Treinador", tn_)
         fb.setdefault("loaned_out", []).append(pl_copy)
         fb["squad"] = [p for p in fb["squad"] if p["id"] != off["player_id"]]
         msg = (
@@ -1222,6 +1351,9 @@ def action_respond_offer(state: dict, offer_id: int, accept: bool) -> tuple[bool
 
     book_val = round(float(pl.get("book_value", 0.0)), 2) if pl else 0.0
     is_cotia = bool(pl.get("cotia", False)) if pl else False
+    if pl:
+        for tn_ in coaches.register_trusted_player_departure(state, pl, "venda") or []:
+            add_news(state, "Treinador", tn_)
     fb["squad"] = [p for p in fb["squad"] if p["id"] != off["player_id"]]
 
     amount = round(float(off["amount"]), 2)
@@ -1274,39 +1406,23 @@ def action_respond_offer(state: dict, offer_id: int, accept: bool) -> tuple[bool
 
 
 def action_renegotiate_salary(state: dict, player_id: int) -> tuple[bool, str]:
+    """v8.0 — Redução salarial arbitrária em contrato vigente é recusada (use Negociação de Renovação)."""
     p = next((x for x in state["football"]["squad"] if x["id"] == player_id), None)
     if not p:
         return False, "Atleta não encontrado."
-    if p["salary"] < 250:
-        return False, f"{p['name']} já tem salário reduzido."
-    if random.random() < 0.68:
-        old = p["salary"]
-        p["salary"] = int(round(p["salary"] * 0.82))
-        p["contract_end"] = max(p["contract_end"], state["season"] + 1)
-        p["morale"] = max(35, p["morale"] - 5)
-        # Toda renovação/readequação tem comissão de intermediação (5% do valor anual)
-        fin = state["finance"]
-        comm = round(((p["salary"] * 12.0) / 1000.0) * 0.05, 2)
-        if comm >= 0.05:
-            fin["dre_ytd"]["intermediacao_comissoes"] = round(fin["dre_ytd"]["intermediacao_comissoes"] + comm, 2)
-            pid = fin.get("next_payable_id", 1)
-            fin["next_payable_id"] = pid + 1
-            fin["payables"].append({
-                "id": pid,
-                "desc": f"Comissão readequação — {p['name']}",
-                "kind": "comissao",
-                "monthly": round(comm / 6.0, 2),
-                "months": 6,
-            })
+    months_left = football.player_contract_months_left(state, p)
+    if months_left > 12 or p["age"] < 33 or p["ovr"] > 73:
+        p["morale"] = max(15, p["morale"] - 10)
+        p["unhappy_reason"] = "Irritado com tentativa arbitrária de redução salarial"
         msg = (
-            f"Readequação salarial fechada com {p['name']}: de R$ {old} mil para R$ {p['salary']} mil/mês "
-            f"(comissão de intermediação R$ {comm:.2f} mi parcelada em 6x)."
+            f"{p['name']} recusou IMEDIATAMENTE a redução salarial unilateral (contrato vigente) e ficou irritado "
+            f"(moral -10). Reduções só ocorrem na Negociação de Renovação de veteranos 33+ sem mercado forte."
         )
-        add_news(state, "Futebol", msg); save_game(state)
-        return True, msg
-    p["morale"] = max(25, p["morale"] - 8)
-    save_game(state)
-    return False, f"Staff de {p['name']} recusou a redução salarial neste momento."
+        save_game(state)
+        return False, msg
+    return False, (
+        f"{p['name']} está na zona de renovação: use 'Negociar Renovação' (reduções só para veteranos 33+ sem mercado)."
+    )
 
 
 def action_hire_coach(state: dict, coach_name: str) -> tuple[bool, str]:
@@ -1573,8 +1689,13 @@ def action_fire_scout_member(state: dict, member_id: str) -> tuple[bool, str]:
     return ok, msg
 
 
-def action_update_club_plan(state: dict, play_style_focus: str, age_profile: str, market_focus: str) -> tuple[bool, str]:
-    ok, msg = scout_system.update_club_plan(state, play_style_focus, age_profile, market_focus)
+def action_update_club_plan(
+    state: dict, game_model: str, acquisition_philosophy: str, evaluation_criteria: str,
+    observation_budget_monthly: float = 0.35,
+) -> tuple[bool, str]:
+    ok, msg = scout_system.update_club_plan(
+        state, game_model, acquisition_philosophy, evaluation_criteria, observation_budget_monthly,
+    )
     if ok:
         football.refresh_monthly_scout_report(state)
         add_news(state, "Scout", msg)
@@ -1582,9 +1703,11 @@ def action_update_club_plan(state: dict, play_style_focus: str, age_profile: str
     return ok, msg
 
 
-def action_start_infra_project(state: dict, project_id: str) -> tuple[bool, list[str], dict | None]:
+def action_start_infra_project(
+    state: dict, project_id: str, use_free_cash: bool = False,
+) -> tuple[bool, list[str], dict | None]:
     prev_vote_id = state.get("politics", {}).get("last_cd_vote_id")
-    ok, msgs = infrastructure.start_infrastructure_project(state, project_id)
+    ok, msgs = infrastructure.start_infrastructure_project(state, project_id, use_free_cash)
     for m in msgs:
         add_news(state, "Infraestrutura", m)
     save_game(state)
