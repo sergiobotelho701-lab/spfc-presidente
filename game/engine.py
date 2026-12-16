@@ -15,16 +15,26 @@ from datetime import date, timedelta
 from . import (
     data, statute, football, finance, politics, events, commercial,
     messages, cabinet_events, infrastructure, refereeing, scout_system,
-    coaches, competitions_pyramid,
+    coaches, competitions_pyramid, social_feed,
 )
 
 
 SAVE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "saves")
 SAVE_FILE = os.path.join(SAVE_DIR, "save_spfc.json")
 
+DEFAULT_HOME_SLOTS = [
+    "agenda",
+    "next_match",
+    "dm_brief",
+    "brasileirao",
+    "financas",
+    "stats",
+    "comp_parl",
+]
+
 
 def ensure_v8_compat(state: dict) -> dict:
-    """Garante compatibilidade total com saves v5–v7 ao migrar para v8 (core econômico, contratos, scout, técnico)."""
+    """Garante compatibilidade total com saves v5–v8.0 ao migrar para v8.1."""
     state["schema_version"] = 8
     cab = state.setdefault("cabinet", cabinet_events.create_initial_cabinet_state())
     cab.setdefault("pending_queue", [])
@@ -34,6 +44,14 @@ def ensure_v8_compat(state: dict) -> dict:
     state.setdefault("infrastructure", infrastructure.create_initial_infrastructure())
     state.setdefault("communication_flags", {})
     state.setdefault("recent_msg_signatures", [])
+    state.setdefault("msg_template_cooldowns", {})
+
+    ui_prefs = state.setdefault("ui_prefs", {})
+    slots = ui_prefs.get("home_slots")
+    if not isinstance(slots, list) or len(slots) != 7:
+        ui_prefs["home_slots"] = list(DEFAULT_HOME_SLOTS)
+    ui_prefs.setdefault("inbox_muted", [])
+    social_feed.ensure_social_feed(state)
 
     # Garante perfis nos executivos contratados e candidatos
     exec_prof_map = {e["name"]: e.get("perfil", "tecnico") for e in ([data.EXEC_PENDING] + data.EXEC_INITIAL + data.EXEC_CANDIDATES)}
@@ -235,6 +253,22 @@ def new_game(
 def add_news(state: dict, cat: str, text: str) -> None:
     state["news"].insert(0, {"date": state["date"], "cat": cat, "text": text})
     state["news"] = state["news"][:80]
+    # Publica eventos relevantes na timeline oficial da Rede Social (@SaoPauloFC)
+    if cat in ("Futebol", "Partida", "Resultado", "Título", "Mercado", "Contratos", "Finanças", "Orçamento", "Comercial", "Infraestrutura", "Estatuto", "Institucional", "Cotia", "Arbitragem"):
+        low = (text or "").lower()
+        if any(w in low for w in ("vitória", "derrota", "empate", "campeão", "eliminado", "classific", "venceu", "perdeu", "x ")):
+            kind = "match"
+        elif cat in ("Mercado", "Contratos", "Cotia"):
+            kind = "transfer"
+        elif cat in ("Finanças", "Orçamento", "Comercial", "Infraestrutura"):
+            kind = "finance"
+        else:
+            kind = "club"
+        # Evita inundar a rede social com micro-operações repetidas no mesmo dia
+        posts = state.get("social_posts", [])
+        same_day = sum(1 for p in posts[:5] if p.get("date") == state["date"])
+        if same_day < 3 or kind == "match":
+            social_feed.create_social_post(state, cat, text, post_kind=kind)
 
 
 def save_game(state: dict) -> None:
@@ -1738,6 +1772,54 @@ def action_renew_cotia_contract(state: dict, youth_id: int) -> tuple[bool, str]:
         add_news(state, "Cotia", msg)
         save_game(state)
     return ok, msg
+
+
+# ---------------- Ações v8.1: Inbox, Preferências e 7 Slots da Home ----------------
+VALID_HOME_WIDGETS = {
+    "agenda", "next_match", "dm_brief", "brasileirao", "financas",
+    "stats", "comp_parl", "dm_full", "social", "elenco_contratos",
+    "conselho", "torcida",
+}
+
+
+def action_mark_message_read(state: dict, msg_id: int) -> tuple[bool, str]:
+    ok = messages.mark_message_read(state, msg_id)
+    if ok:
+        save_game(state)
+    return ok, ""
+
+
+def action_mark_all_messages_read(state: dict) -> tuple[bool, str]:
+    cnt = messages.mark_all_messages_read(state)
+    save_game(state)
+    return True, f"{cnt} mensagem(ns) marcada(s) como lida(s)." if cnt else ""
+
+
+def action_update_inbox_prefs(state: dict, muted_categories: list[str]) -> tuple[bool, str]:
+    allowed = {"dm", "executivo", "tecnico", "jogador", "conselheiro", "ca", "politica"}
+    clean = [str(c) for c in (muted_categories or []) if str(c) in allowed]
+    prefs = state.setdefault("ui_prefs", {})
+    prefs["inbox_muted"] = sorted(set(clean))
+    save_game(state)
+    return True, "Preferências de notificação da Caixa de Entrada salvas."
+
+
+def action_update_home_slots(state: dict, slots: list[str]) -> tuple[bool, str]:
+    if not isinstance(slots, list) or len(slots) != 7:
+        return False, "Configuração de slots inválida (esperados 7 slots)."
+    clean = [s if s in VALID_HOME_WIDGETS else DEFAULT_HOME_SLOTS[i] for i, s in enumerate(slots)]
+    prefs = state.setdefault("ui_prefs", {})
+    prefs["home_slots"] = clean
+    save_game(state)
+    return True, "Layout dos widgets da tela inicial atualizado."
+
+
+def action_restore_default_home_slots(state: dict) -> tuple[bool, str]:
+    prefs = state.setdefault("ui_prefs", {})
+    prefs["home_slots"] = list(DEFAULT_HOME_SLOTS)
+    save_game(state)
+    return True, "Widgets da tela inicial restaurados para o padrão."
+
 
 
 

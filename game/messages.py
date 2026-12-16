@@ -13,6 +13,9 @@ from datetime import date
 from . import data, politics, finance
 
 
+TEMPLATE_COOLDOWN_DAYS = 120  # 4 meses sem repetir o mesmo template
+
+
 def _days_between(d1: str | None, d2: str) -> int:
     if not d1:
         return 999
@@ -21,7 +24,31 @@ def _days_between(d1: str | None, d2: str) -> int:
     return abs((date(y2, m2, dd2) - date(y1, m1, dd1)).days)
 
 
-def _tone_opening(tone: str, sender_name: str, role_short: str) -> str:
+def _template_ready(state: dict, template_id: str, min_days: int = TEMPLATE_COOLDOWN_DAYS) -> bool:
+    cds = state.setdefault("msg_template_cooldowns", {})
+    last = cds.get(template_id)
+    if not last:
+        return True
+    return _days_between(last, state["date"]) >= min_days
+
+
+def _record_template_used(state: dict, template_id: str) -> None:
+    cds = state.setdefault("msg_template_cooldowns", {})
+    cds[template_id] = state["date"]
+
+
+def _brasileirao_pos(state: dict) -> tuple[int, int]:
+    comp = state["football"]["competitions"]["brasileirao"]
+    rnd = int(comp.get("round", 0))
+    tbl = comp.get("table", {})
+    if not tbl or "São Paulo" not in tbl:
+        return 10, rnd
+    ordered = sorted(tbl.values(), key=lambda r: (r["pts"], r["v"], r["gp"] - r["gc"], r["gp"]), reverse=True)
+    pos = next((i + 1 for i, r in enumerate(ordered) if r["team"] == "São Paulo"), 10)
+    return pos, rnd
+
+
+def _tone_opening(tone: str, sender_name: str, role_short: str, personality: str = "equilibrado") -> str:
     openings = {
         "elogio": [
             f"Presidente, registro um reconhecimento direto da nossa área ({role_short}):",
@@ -44,7 +71,12 @@ def _tone_opening(tone: str, sender_name: str, role_short: str) -> str:
             f"Presidente, preciso de uma definição clara ainda esta semana:",
         ],
     }
-    return random.choice(openings.get(tone, openings["alerta"]))
+    base = random.choice(openings.get(tone, openings["alerta"]))
+    if personality == "duro" and tone in ("critica", "cobranca"):
+        return f"Presidente, vou direto ao ponto sem rodeios ({role_short}):"
+    if personality == "dialogo" and tone == "alerta":
+        return f"Presidente, gostaria de alinhar um ponto importante com serenidade ({role_short}):"
+    return base
 
 
 def _build_coach_message(state: dict, recent_sigs: list[str]) -> dict | None:
@@ -52,15 +84,71 @@ def _build_coach_message(state: dict, recent_sigs: list[str]) -> dict | None:
     coach = fb["coach"]
     fin = state["finance"]
     eff = finance.budget_area_effects(state)
-    flags = state.setdefault("communication_flags", {})
     streak = int(fb.get("streak", 0))
     losses = int(fb.get("consecutive_losses", 0))
     ready_waiting = [y for y in fb.get("cotia_academy", []) if y.get("readiness", 0) >= 84]
     separated = [p for p in fb["squad"] if p.get("separated")]
     ref_hist = (fb.get("refereeing") or {}).get("history", [])
     recent_ref_err = next((r for r in ref_hist[:2] if r.get("error_against_spfc") and not r.get("complained")), None)
+    pend_reps = coach.get("pending_replacements", [])
+    br_pos, br_rnd = _brasileirao_pos(state)
+    target_max_pos = int((fin.get("budget_targets") or {}).get("brasileirao_max_pos", 6))
+    c_pers = "duro" if int(coach.get("adaptability", 60)) < 45 else ("dialogo" if int(coach.get("adaptability", 60)) >= 70 else "equilibrado")
 
     candidates = []
+
+    # Pré-condição: vendas_recentes (peça de confiança vendida aguardando reposição)
+    if pend_reps and _template_ready(state, "tpl_coach_vendas_recentes"):
+        rep = pend_reps[0]
+        candidates.append(("tpl_coach_vendas_recentes", "cobranca", "vendas_recentes", {
+            "subject": f"Reposição pendente após saída de {rep['lost_name']} ({rep['pos']})",
+            "body": (
+                f"{_tone_opening('cobranca', coach['name'], 'Comissão Técnica', c_pers)} "
+                f"Ainda estamos sem reposição para {rep['lost_name']} ({rep['pos']}, mínimo OVR {rep['min_ovr']}). "
+                f"Restam {rep['days_left']} dia(s) no prazo combinado e a lacuna já pesa na montagem do {coach['preferred_formation']}."
+            ),
+            "choices": [
+                {"id": "tec_prometer_mercado", "label": "Priorizar imediatamente o alvo mapeado pelo Scout",
+                 "hint": "+5 Satisfação do Técnico; foco total no mercado."},
+                {"id": "tec_ajustar_expectativa", "label": "Explicar que buscaremos solução interna/Cotia sem estourar caixa",
+                 "hint": "+2 Governança; -4 Satisfação do Técnico."},
+            ],
+            "deep_link": {"screen": "mercado", "sub": "scout", "label": "Abrir Mercado & Scout →"},
+        }))
+
+    # Pré-condição: posicao_vs_meta no Brasileirão (rodada >= 6)
+    if br_rnd >= 6 and br_pos > target_max_pos + 3 and _template_ready(state, "tpl_coach_posicao_abaixo_meta"):
+        candidates.append(("tpl_coach_posicao_abaixo_meta", "alerta", "posicao_vs_meta", {
+            "subject": f"Ajuste de rota no Brasileirão ({br_pos}º lugar vs. meta Top {target_max_pos})",
+            "body": (
+                f"{_tone_opening('alerta', coach['name'], 'Comissão Técnica', c_pers)} "
+                f"Após {br_rnd} rodadas estamos em {br_pos}º no Brasileirão, abaixo da meta orçamentária (G{target_max_pos}). "
+                f"Preciso de tranquilidade para ajustar o setor defensivo e recuperar regularidade fora de casa."
+            ),
+            "choices": [
+                {"id": "tec_apoiar", "label": "Garantir respaldo público ao projeto de longo prazo",
+                 "hint": "+5 Satisfação do Técnico e +3 Moral do elenco."},
+                {"id": "tec_cobrar", "label": "Cobrar reação imediata para encostar no G" + str(target_max_pos),
+                 "hint": "-4 Satisfação do Técnico; +2 Governança."},
+            ],
+            "deep_link": {"screen": "competicoes", "sub": "brasileirao", "label": "Ver Tabela do Brasileirão →"},
+        }))
+    elif br_rnd >= 8 and br_pos <= max(2, target_max_pos - 2) and _template_ready(state, "tpl_coach_posicao_acima_meta"):
+        candidates.append(("tpl_coach_posicao_acima_meta", "elogio", "posicao_vs_meta", {
+            "subject": f"Campanha acima da meta no Brasileirão ({br_pos}º lugar após R{br_rnd})",
+            "body": (
+                f"{_tone_opening('elogio', coach['name'], 'Comissão Técnica', c_pers)} "
+                f"A consistência tática nos colocou em {br_pos}º após {br_rnd} rodadas — acima da meta G{target_max_pos}. "
+                f"Manter o controle físico e o foco no vestiário será chave para brigar até dezembro."
+            ),
+            "choices": [
+                {"id": "tec_apoiar", "label": "Reconhecer o trabalho da comissão e manter a blindagem",
+                 "hint": "+4 Satisfação do Técnico e +3 Moral do elenco."},
+                {"id": "tec_cobrar", "label": "Manter discurso cauteloso: pés no chão rodada a rodada",
+                 "hint": "+2 Moral e disciplina competitiva."},
+            ],
+            "deep_link": {"screen": "competicoes", "sub": "brasileirao", "label": "Ver Tabela →"},
+        }))
 
     # Ramificação condicional 1: Promessa de reforços na contratação do técnico!
     if "orcamento_reforcos" in coach.get("promises", []) and fin["ytd_exp"].get("Contratações", 0.0) < 15.0:
@@ -184,12 +272,12 @@ def _build_coach_message(state: dict, recent_sigs: list[str]) -> dict | None:
             }))
 
     if eff["injury_mult"] > 1.12 or sum(1 for p in fb["squad"] if p["injured"] > 0) >= 3:
-        sig = "tecnico:calendario:critica:dm"
-        if sig not in recent_sigs:
+        sig = "tpl_coach_dm_sobrecarga"
+        if sig not in recent_sigs and _template_ready(state, sig):
             candidates.append((sig, "critica", "calendario", {
                 "subject": "Sobrecarga de calendário e impacto no Departamento Médico",
                 "body": (
-                    f"{_tone_opening('critica', coach['name'], 'Comissão Técnica')} "
+                    f"{_tone_opening('critica', coach['name'], 'Comissão Técnica', c_pers)} "
                     "A sequência de jogos a cada 3 dias somada às limitações atuais do CT/DM está elevando a fadiga muscular. "
                     "Precisarei rodar o elenco em jogos menores e peço prioridade para modernizar o REFFIS Plus."
                 ),
@@ -202,32 +290,12 @@ def _build_coach_message(state: dict, recent_sigs: list[str]) -> dict | None:
                 "deep_link": {"screen": "elenco", "sub": "dm", "label": "Ver Físico & DM →"},
             }))
 
-    # Tópico dinâmico geral sobre Scout/Planejamento (evita repetição de frase única!)
-    reqs = fb.get("scout", {}).get("coach_requests", [])
-    req_txt = reqs[0]["desc"] if reqs else "equilíbrio físico e técnico"
-    sig = f"tecnico:scout:alerta:{req_txt[:18]}"
-    if sig not in recent_sigs:
-        candidates.append((sig, "alerta", "scout", {
-            "subject": f"Alinhamento mensal com o Scout ({reqs[0]['pos'] if reqs else 'Elenco'})",
-            "body": (
-                f"{_tone_opening('alerta', coach['name'], 'Comissão Técnica')} "
-                f"Alinhei com a equipe multidisciplinar de Scout nossa lacuna prioritária: {req_txt}. "
-                "Também sinalizei abertura para avaliar Oportunidades de Mercado se surgirem nomes acima da média."
-            ),
-            "choices": [
-                {"id": "tec_apoiar", "label": "Validar os relatórios e respaldar o trabalho integrado",
-                 "hint": "+3 Relação Técnico e +2 Moral."},
-                {"id": "tec_cobrar", "label": "Lembrar que contratações precisam respeitar o teto orçamentário",
-                 "hint": "+2 Governança; alinhamento realista."},
-            ],
-            "deep_link": {"screen": "mercado", "sub": "scout", "label": "Abrir Relatório do Scout →"},
-        }))
-
     if not candidates:
         return None
     sig, tone, topic, payload = random.choice(candidates)
     return {
         "signature": sig,
+        "template_id": sig.split(":")[0] if sig.startswith("tpl_") else ":".join(sig.split(":")[:3]),
         "topic": topic,
         "tone": tone,
         "sender_type": "tecnico",
@@ -487,24 +555,41 @@ def _build_player_message(state: dict, recent_sigs: list[str]) -> dict | None:
                 "deep_link": {"screen": "elenco", "sub": "plantel", "label": "Abrir Ficha no Elenco →"},
             }))
 
-    # 3. Clima positivo / liderança em boa fase
-    veterans = sorted([p for p in squad if p["age"] >= 29 and not p.get("separated")], key=lambda x: x["ovr"], reverse=True)
+    # 3. Vendas recentes de peça de confiança gerando cobrança no vestiário
+    pend_reps = fb["coach"].get("pending_replacements", [])
+    if pend_reps and _template_ready(state, "tpl_jogador_vendas_recentes"):
+        veterans = sorted([p for p in squad if p["age"] >= 28 and not p.get("separated")], key=lambda x: x["ovr"], reverse=True)
+        leader = veterans[0] if veterans else squad[0]
+        lost_nm = pend_reps[0]["lost_name"]
+        cands.append(("tpl_jogador_vendas_recentes", "alerta", "vendas_recentes", leader, {
+            "subject": f"Vestiário sente a saída de {lost_nm} e pede reforço",
+            "body": (
+                f"{_tone_opening('alerta', leader['name'], 'Liderança do Elenco')} "
+                f"A saída do {lost_nm} mexeu com a rotina do grupo. Os jogadores querem saber se a diretoria vai repor "
+                "a peça para continuarmos competitivos nas copas e no Brasileirão."
+            ),
+            "choices": [
+                {"id": "jog_transp", "label": "Assegurar ao grupo que o Scout já trabalha na reposição",
+                 "hint": "+4 Moral do elenco."},
+                {"id": "jog_rigido", "label": "Reforçar confiança em quem já está no elenco e em Cotia",
+                 "hint": "+1 Moral; foco na responsabilidade interna."},
+            ],
+            "deep_link": {"screen": "mercado", "sub": "scout", "label": "Ver Alvos no Mercado →"},
+        }))
+
+    # 4. Clima positivo APENAS com 3+ vitórias sem atraso, ou alerta real de desgaste físico (<74%)
+    active_sq = [p for p in squad if not p.get("separated")]
+    avg_fit = sum(int(p.get("fitness", 85)) for p in active_sq) / max(1, len(active_sq))
+    veterans = sorted([p for p in active_sq if p["age"] >= 29], key=lambda x: x["ovr"], reverse=True)
     leader = veterans[0] if veterans else squad[0]
-    tone = "elogio" if fb.get("streak", 0) >= 2 else "alerta"
-    sig = f"jogador:elenco:{tone}:{fb.get('streak', 0)}"
-    if sig not in recent_sigs:
-        body = (
-            f"{_tone_opening('elogio', leader['name'], 'Liderança do Elenco')} "
-            f"O ambiente no CT está excelente com o trabalho do {fb['coach']['name']} e os compromissos em dia. "
-            "O grupo está fechado para buscar títulos nesta temporada."
-            if tone == "elogio" else
-            f"{_tone_opening('alerta', leader['name'], 'Liderança do Elenco')} "
-            "A maratona de jogos exige atenção ao elenco. O grupo segue comprometido com a comissão técnica, "
-            "mas algumas peças sentem o desgaste das viagens."
-        )
-        cands.append((sig, tone, "elenco", leader, {
-            "subject": "Clima do vestiário e foco competitivo" if tone == "elogio" else "Feedback do elenco sobre rotina e carga física",
-            "body": body,
+    if fb.get("streak", 0) >= 3 and fin["salary_delay_months"] == 0 and _template_ready(state, "tpl_jogador_boa_fase"):
+        cands.append(("tpl_jogador_boa_fase", "elogio", "sequencia_recente", leader, {
+            "subject": f"Clima excelente no CT após {fb.get('streak', 3)} vitórias seguidas",
+            "body": (
+                f"{_tone_opening('elogio', leader['name'], 'Liderança do Elenco')} "
+                f"O ambiente no CT está excelente com o trabalho do {fb['coach']['name']} e os compromissos em dia. "
+                "O grupo está fechado para buscar títulos nesta temporada."
+            ),
             "choices": [
                 {"id": "jog_transp", "label": "Elogiar o comprometimento e reforçar apoio da diretoria",
                  "hint": "+3 Moral para o elenco."},
@@ -513,12 +598,29 @@ def _build_player_message(state: dict, recent_sigs: list[str]) -> dict | None:
             ],
             "deep_link": {"screen": "elenco", "sub": "plantel", "label": "Ver Elenco →"},
         }))
+    elif avg_fit < 74.0 and fb.get("season_matches_played", 0) >= 6 and _template_ready(state, "tpl_jogador_fadiga"):
+        cands.append(("tpl_jogador_fadiga", "alerta", "calendario", leader, {
+            "subject": f"Desgaste físico elevado no elenco (média {avg_fit:.0f}%)",
+            "body": (
+                f"{_tone_opening('alerta', leader['name'], 'Liderança do Elenco')} "
+                f"A maratona de jogos baixou o físico médio do grupo para {avg_fit:.0f}%. "
+                "Os atletas pedem atenção à recuperação no REFFIS Plus para evitar uma onda de lesões."
+            ),
+            "choices": [
+                {"id": "jog_transp", "label": "Garantir atenção do DM e diálogo sobre rotação",
+                 "hint": "+3 Moral para o elenco."},
+                {"id": "jog_rigido", "label": "Manter cobrança de entrega total nos treinos",
+                 "hint": "-2 Moral; postura rígida."},
+            ],
+            "deep_link": {"screen": "elenco", "sub": "dm", "label": "Ver Físico & DM →"},
+        }))
 
     if not cands:
         return None
     sig, tone, topic, pl, payload = random.choice(cands)
     return {
         "signature": sig,
+        "template_id": sig if sig.startswith("tpl_") else ":".join(sig.split(":")[:3]),
         "topic": topic,
         "tone": tone,
         "sender_type": "jogador",
@@ -541,10 +643,10 @@ def _build_governance_message(state: dict, recent_sigs: list[str]) -> dict | Non
         m_ca = random.choice(ca_others)
         high_debt = finance.total_debt(fin) > 950 or fin["salary_delay_months"] > 0
         tone = "cobranca" if high_debt else "elogio"
-        sig = f"ca:financas:{tone}:{m_ca['name'][:8]}"
-        if sig not in recent_sigs:
+        tpl = f"tpl_ca_financas_{tone}"
+        if _template_ready(state, tpl):
             cands.append({
-                "signature": sig, "topic": "financas", "tone": tone,
+                "signature": f"{tpl}:{m_ca['name'][:8]}", "template_id": tpl, "topic": "financas", "tone": tone,
                 "sender_type": "ca", "sender_name": m_ca["name"],
                 "sender_role": f"Conselho de Administração ({m_ca['origem']})",
                 "ca_name": m_ca["name"],
@@ -575,8 +677,8 @@ def _build_governance_message(state: dict, recent_sigs: list[str]) -> dict | Non
         cons = random.choice(pool_c or cs)
         fac_name = next((f["name"] for f in pol["factions"] if f["id"] == cons["faction"]), cons["faction"])
         tone = "critica" if (social_cut or fb.get("consecutive_losses", 0) >= 2) else "alerta"
-        sig = f"cd:{'social' if social_cut else 'politica'}:{tone}:{cons['faction']}"
-        if sig not in recent_sigs:
+        tpl = f"tpl_cd_{'social' if social_cut else ('derrotas' if fb.get('consecutive_losses', 0) >= 2 else 'dialogo')}"
+        if _template_ready(state, tpl):
             if social_cut:
                 subj = "Pressão de associados sobre manutenção da Sede Social"
                 body = (
@@ -599,7 +701,7 @@ def _build_governance_message(state: dict, recent_sigs: list[str]) -> dict | Non
                     "maioria nas próximas votações de orçamento, infraestrutura ou reformas estatutárias."
                 )
             cands.append({
-                "signature": sig, "topic": "politica", "tone": tone,
+                "signature": f"{tpl}:{cons['id']}", "template_id": tpl, "topic": "politica", "tone": tone,
                 "sender_type": "conselheiro", "sender_name": cons["name"],
                 "sender_role": f"{cons['role']} • Mat. #{cons['id']} ({fac_name})",
                 "councilor_id": cons["id"], "faction_id": cons["faction"],
@@ -617,10 +719,9 @@ def _build_governance_message(state: dict, recent_sigs: list[str]) -> dict | Non
 
 
 def maybe_generate_message(state: dict) -> dict | None:
-    """Gera comunicações contextuais não repetitivas (incluindo Diretoria Executiva ativa) em cadência orgânica."""
+    """Gera comunicações contextuais coerentes com pré-condições reais e cooldown de 4 meses por template."""
     msgs = state.setdefault("messages", [])
     last_date = state.get("last_message_date")
-    # Cooldown orgânico: mais frequente em momentos de pressão, mais calmo em estabilidade
     pressure = (state.get("cabinet") or {}).get("pressure_regime", "normal")
     min_gap = 12 if pressure == "alta_pressao" else (24 if pressure == "calmaria" else 17)
     if _days_between(last_date, state["date"]) < min_gap:
@@ -629,23 +730,41 @@ def maybe_generate_message(state: dict) -> dict | None:
     if random.random() > prob:
         return None
 
+    muted = set((state.get("ui_prefs") or {}).get("inbox_muted", []))
     recent_sigs = state.setdefault("recent_msg_signatures", [])
-    builders = [_build_executive_message, _build_coach_message, _build_player_message, _build_governance_message]
+    builders = [
+        ("executivo", _build_executive_message),
+        ("tecnico", _build_coach_message),
+        ("jogador", _build_player_message),
+        ("politica", _build_governance_message),
+    ]
     random.shuffle(builders)
 
     chosen = None
-    for fn in builders:
+    for cat_key, fn in builders:
+        if cat_key in muted:
+            continue
         cand = fn(state, recent_sigs)
-        if cand:
-            chosen = cand
-            break
+        if not cand:
+            continue
+        if cand.get("sender_type") in muted:
+            continue
+        tpl_id = cand.get("template_id") or ":".join(str(cand.get("signature", "")).split(":")[:3])
+        if tpl_id and not _template_ready(state, tpl_id):
+            continue
+        chosen = cand
+        chosen["template_id"] = tpl_id
+        break
     if not chosen:
         return None
 
     sig = chosen.pop("signature", None)
+    tpl_id = chosen.pop("template_id", None)
     if sig:
         recent_sigs.insert(0, sig)
-        state["recent_msg_signatures"] = recent_sigs[:14]
+        state["recent_msg_signatures"] = recent_sigs[:18]
+    if tpl_id:
+        _record_template_used(state, tpl_id)
 
     mid = state.get("next_msg_id", 1)
     state["next_msg_id"] = mid + 1
@@ -658,9 +777,26 @@ def maybe_generate_message(state: dict) -> dict | None:
         **chosen,
     }
     msgs.insert(0, msg)
-    state["messages"] = msgs[:35]
+    state["messages"] = msgs[:40]
     state["last_message_date"] = state["date"]
     return msg
+
+
+def mark_message_read(state: dict, msg_id: int) -> bool:
+    for m in state.get("messages", []):
+        if int(m.get("id", -1)) == int(msg_id):
+            m["read"] = True
+            return True
+    return False
+
+
+def mark_all_messages_read(state: dict) -> int:
+    cnt = 0
+    for m in state.get("messages", []):
+        if not m.get("read"):
+            m["read"] = True
+            cnt += 1
+    return cnt
 
 
 def reply_message(state: dict, msg_id: int, choice_id: str) -> tuple[bool, str]:

@@ -104,10 +104,13 @@
           <button id="btn-back" title="Voltar" onclick="navBack()">←</button>
           <button id="btn-fwd" title="Avançar" onclick="navForward()">→</button>
         </div>
-        <div class="spfc-crest md">
-          <div class="crest-top">SPFC</div>
-          <div class="crest-stripes"><i class="r"></i><i class="w"></i><i class="b"></i></div>
+        <div id="tb-club-crest">
+          <div class="spfc-crest md">
+            <div class="crest-top">SPFC</div>
+            <div class="crest-stripes"><i class="r"></i><i class="w"></i><i class="b"></i></div>
+          </div>
         </div>
+        <div id="tb-pres-avatar" style="cursor:pointer" title="Perfil & Foto do Presidente" onclick="openPreMandateHub('media')"></div>
         <div class="tb-title-wrap">
           <h1 id="tb-title">Início</h1>
           <div class="tb-sub" id="tb-sub">Carregando gabinete...</div>
@@ -116,7 +119,8 @@
 
       <div class="tb-right">
         <div class="tb-quick-pills" id="tb-pills"></div>
-        <button class="tb-icon-btn" title="Iniciar Novo Mandato" onclick="openNewGame()">Novo Mandato</button>
+        <button class="tb-icon-btn" title="Hub Pré-Mandato, Novo Jogo e Saves (IndexedDB)" onclick="openPreMandateHub('saves')">Hub &amp; Saves</button>
+        <button class="tb-icon-btn" title="Personalização de Mídia e Packs" onclick="openPreMandateHub('media')">Mídia</button>
         <!-- RETÂNGULO DE DATA CLICÁVEL (ABRE O CALENDÁRIO MENSAL) -->
         <button class="tb-date-box" id="btn-calendar-top" title="Abrir Calendário Mês a Mês" onclick="openCalendarScreen()">
           <div class="tb-date-main" id="tb-date">04 JAN 2027</div>
@@ -133,14 +137,21 @@
 
     <!-- ÁREA DE CONTEÚDO -->
     <main class="fm-content" id="fm-content">
-      <div id="toast-area"></div>
       <div id="banner-slot"></div>
       <div id="screen-root"></div>
     </main>
   </div>
 </div>
 
-<!-- MODAL NOVO MANDATO -->
+<!-- TOAST FLUTUANTE (NÃO EMPURRA A VIEWPORT 1920x1080) -->
+<div id="toast-area" class="toast-floating"></div>
+
+<!-- HUB PRÉ-MANDATO: NOVO JOGO, SAVES (INDEXEDDB) & CENTRAL DE MÍDIA (v8.1) -->
+<div class="hub-backdrop" id="pre-mandate-hub">
+  <div class="hub-card" id="pre-mandate-hub-card"></div>
+</div>
+
+<!-- MODAL NOVO MANDATO (COMPATIBILIDADE) -->
 <div class="modal-backdrop" id="modal-new">
   <div class="modal-card">
     <div class="modal-hdr">
@@ -204,6 +215,7 @@
   <div class="modal-card fm-med-modal" id="coach-neg-modal-body"></div>
 </div>
 
+<script src="/static/js/storage_media.js"></script>
 <script src="/static/js/app.js"></script>
 </body>
 </html>

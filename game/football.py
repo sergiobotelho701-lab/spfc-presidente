@@ -1020,15 +1020,59 @@ def hire_medical_chief(state: dict, chief_name: str) -> tuple[bool, str]:
 
 
 def generate_monthly_dm_report(state: dict, month_label: str) -> dict:
-    """Consolida o relatório mensal visual do DM e envia à Caixa de Entrada."""
+    """Consolida o relatório mensal visual do DM (4 KPIs + carga por setor + recuperação) e envia à Inbox."""
     fb = state["football"]
     med = fb.setdefault("medical", create_initial_medical())
     mods = compute_medical_modifiers(state)
     inj_list = list(med.get("monthly_injuries", []))
     matches_m = int(med.get("matches_this_month", 0))
     expected_inj = round(max(0.4, matches_m * 0.28 * mods["effective_injury_mult"]), 1)
+    league_avg_inj = round(max(1.2, matches_m * 0.34), 1)
+    days_lost = sum(max(4, int(x.get("games", 1)) * 5) for x in inj_list) + sum(
+        max(3, int(p.get("injured", 0)) * 4) for p in fb["squad"] if p.get("injured", 0) > 0
+    )
     avg_fit = round(sum(p["fitness"] for p in fb["squad"]) / max(1, len(fb["squad"])), 1)
     workload_label = "Muito Alta" if matches_m >= 8 else ("Alta" if matches_m >= 6 else ("Moderada" if matches_m >= 3 else "Leve"))
+
+    # Carga física / risco muscular por setor do elenco (para mini gráfico de barras do card visual)
+    sector_defs = [
+        ("Goleiros", {"GOL"}),
+        ("Defesa", {"ZAG", "LAT"}),
+        ("Meio-Campo", {"VOL", "MEI"}),
+        ("Ataque", {"ATA"}),
+    ]
+    sector_load = []
+    for sec_name, pos_set in sector_defs:
+        grp = [p for p in fb["squad"] if p.get("pos") in pos_set and not p.get("separated")]
+        if grp:
+            mean_fit = sum(int(p.get("fitness", 85)) for p in grp) / len(grp)
+            inj_cnt = sum(1 for p in grp if int(p.get("injured", 0)) > 0)
+            load_pct = min(98, max(18, int(round((100 - mean_fit) * 1.65 + matches_m * 4.5 + inj_cnt * 12))))
+        else:
+            mean_fit, inj_cnt, load_pct = 90.0, 0, 25
+        sector_load.append({
+            "sector": sec_name,
+            "load_pct": load_pct,
+            "avg_fitness": round(mean_fit, 1),
+            "injured_count": inj_cnt,
+        })
+
+    active_injured = []
+    for p in fb["squad"]:
+        rem = int(p.get("injured", 0))
+        if rem > 0:
+            init_g = max(rem, int(p.get("injury_initial_games", rem + 2)))
+            p["injury_initial_games"] = init_g
+            rec_pct = min(95, max(8, int(round(((init_g - rem) / max(1, init_g)) * 100))))
+            active_injured.append({
+                "id": p["id"],
+                "name": p["name"],
+                "pos": p["pos"],
+                "games_left": rem,
+                "initial_games": init_g,
+                "recovery_pct": rec_pct,
+                "days_est": rem * 5,
+            })
 
     report = {
         "month": month_label,
@@ -1039,10 +1083,10 @@ def generate_monthly_dm_report(state: dict, month_label: str) -> dict:
         "injuries": inj_list,
         "actual_injuries": len(inj_list),
         "expected_injuries": expected_inj,
-        "active_injured": [
-            {"name": p["name"], "pos": p["pos"], "games_left": p["injured"]}
-            for p in fb["squad"] if p["injured"] > 0
-        ],
+        "league_avg_injuries": league_avg_inj,
+        "days_lost": days_lost,
+        "sector_load": sector_load,
+        "active_injured": active_injured,
         "modifiers": mods,
     }
     med.setdefault("monthly_reports", []).insert(0, report)
@@ -1050,31 +1094,35 @@ def generate_monthly_dm_report(state: dict, month_label: str) -> dict:
     med["monthly_injuries"] = []
     med["matches_this_month"] = 0
 
-    mid = state.get("next_msg_id", 1)
-    state["next_msg_id"] = mid + 1
-    body_txt = (
-        f"Relatório mensal do REFFIS Plus ({month_label}): {len(inj_list)} lesão(ões) registrada(s) "
-        f"(esperado: {expected_inj:.1f}) em {matches_m} partida(s) — carga física {workload_label}. "
-        f"Impacto da estrutura atual (CT Nv.{mods['ct_level']} + {mods['chief_name']}): "
-        f"{mods['muscle_injury_change_pct']:+.1f}% na taxa de lesões musculares e "
-        f"{mods['recovery_time_change_pct']:+.1f}% no tempo médio de recuperação."
-    )
-    msg = {
-        "id": mid,
-        "date": state["date"],
-        "read": False,
-        "status": "informativa",
-        "reply_note": None,
-        "sender_type": "dm",
-        "sender_name": mods["chief_name"],
-        "sender_role": f"Chefe do Departamento Médico • REFFIS Plus (Nv. {mods['chief_skill']})",
-        "subject": f"Relatório Mensal do Departamento Médico — {month_label}",
-        "body": body_txt,
-        "dm_report": report,
-        "choices": [],
-    }
-    state.setdefault("messages", []).insert(0, msg)
-    state["messages"] = state["messages"][:40]
+    # Respeita filtro de silenciamento de categoria da Inbox (mas mantém histórico no módulo DM)
+    muted = set((state.get("ui_prefs") or {}).get("inbox_muted", []))
+    if "dm" not in muted:
+        mid = state.get("next_msg_id", 1)
+        state["next_msg_id"] = mid + 1
+        body_txt = (
+            f"Relatório mensal do REFFIS Plus ({month_label}): {len(inj_list)} lesão(ões) registrada(s) "
+            f"(média liga: {league_avg_inj:.1f}) • {days_lost} dias perdidos em {matches_m} partida(s). "
+            f"Impacto da estrutura atual (CT Nv.{mods['ct_level']} + {mods['chief_name']}): "
+            f"{mods['muscle_injury_change_pct']:+.1f}% na taxa de lesões musculares e "
+            f"{mods['recovery_time_change_pct']:+.1f}% no tempo médio de recuperação."
+        )
+        msg = {
+            "id": mid,
+            "date": state["date"],
+            "read": False,
+            "status": "informativa",
+            "reply_note": None,
+            "sender_type": "dm",
+            "category": "dm",
+            "sender_name": mods["chief_name"],
+            "sender_role": f"Chefe do Departamento Médico • REFFIS Plus (Nv. {mods['chief_skill']})",
+            "subject": f"Relatório Mensal do Departamento Médico — {month_label}",
+            "body": body_txt,
+            "dm_report": report,
+            "choices": [],
+        }
+        state.setdefault("messages", []).insert(0, msg)
+        state["messages"] = state["messages"][:40]
     return report
 
 

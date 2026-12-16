@@ -215,6 +215,10 @@ def _build_view_payload(state: dict) -> dict:
             },
             "inbox_count": inbox_count,
             "unread_messages": unread_msgs,
+            "unread_visible_messages": sum(
+                1 for m in state.get("messages", [])
+                if not m.get("read") and m.get("sender_type") not in set((state.get("ui_prefs") or {}).get("inbox_muted", []))
+            ),
             "blocking_tasks": blocking_tasks,
             "financial_live_kpis": live_kpis,
             "coach_status": coach_status,
@@ -240,6 +244,12 @@ def _build_view_payload(state: dict) -> dict:
             "evaluation_criteria": scout_system.EVALUATION_CRITERIA,
             "observation_budget_tiers": scout_system.OBSERVATION_BUDGET_TIERS,
             "sporting_target_options": competition_prizes.SPORTING_TARGET_OPTIONS,
+            "default_home_slots": engine.DEFAULT_HOME_SLOTS,
+            "all_club_names": sorted(["São Paulo"] + list(fb.get("clubs", {}).keys())),
+            "all_comp_names": [
+                "Brasileirão Série A", "Brasileirão Série B", "Brasileirão Série C", "Brasileirão Série D",
+                "Paulistão", "Copa do Brasil", "Libertadores", "Sul-Americana",
+            ],
         },
     }
 
@@ -252,6 +262,32 @@ def index():
 @app.route("/api/state", methods=["GET"])
 def api_state():
     return jsonify(_build_view_payload(STATE))
+
+
+@app.route("/api/export_save", methods=["GET"])
+def api_export_save():
+    return jsonify({"ok": True, "state": STATE})
+
+
+@app.route("/api/import_save", methods=["POST"])
+def api_import_save():
+    global STATE
+    body = request.get_json(silent=True) or {}
+    raw = body.get("state") if isinstance(body.get("state"), dict) else body
+    if (
+        not isinstance(raw, dict)
+        or "finance" not in raw
+        or "football" not in raw
+        or "politics" not in raw
+    ):
+        return jsonify({"ok": False, "messages": ["Arquivo de save inválido ou corrompido."]}), 400
+    STATE = engine.ensure_v8_compat(raw)
+    engine.save_game(STATE)
+    return jsonify({
+        "ok": True,
+        "messages": [f"Save carregado com sucesso ({STATE.get('president', 'Presidente')} • {STATE.get('date', '')})!"],
+        "data": _build_view_payload(STATE),
+    })
 
 
 @app.route("/api/club/<path:club_name>", methods=["GET"])
@@ -349,6 +385,16 @@ def api_action():
         ok, m = engine.action_respond_commercial(STATE, int(body.get("offer_id", 0)), bool(body.get("accept", False))); msgs = [m]
     elif kind == "reply_message":
         ok, m = engine.action_reply_message(STATE, int(body.get("msg_id", 0)), body.get("choice_id", "")); msgs = [m]
+    elif kind == "mark_message_read":
+        ok, m = engine.action_mark_message_read(STATE, int(body.get("msg_id", 0))); msgs = [m] if m else []
+    elif kind == "mark_all_messages_read":
+        ok, m = engine.action_mark_all_messages_read(STATE); msgs = [m] if m else []
+    elif kind == "update_inbox_prefs":
+        ok, m = engine.action_update_inbox_prefs(STATE, body.get("muted_categories", [])); msgs = [m]
+    elif kind == "update_home_slots":
+        ok, m = engine.action_update_home_slots(STATE, body.get("slots", [])); msgs = [m]
+    elif kind == "restore_default_home_slots":
+        ok, m = engine.action_restore_default_home_slots(STATE); msgs = [m]
     elif kind == "resolve_cabinet_event":
         ok, msgs = engine.action_resolve_cabinet_event(STATE, body.get("option_id", ""))
     elif kind == "defer_cabinet_event":
