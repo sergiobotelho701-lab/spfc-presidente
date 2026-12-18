@@ -159,8 +159,9 @@ def get_or_assign_next_referee(state: dict, fixture: dict | None) -> dict | None
             }
 
     # Escolhe árbitro elegível (CONMEBOL para torneios continentais; CBF para nacionais/estaduais)
-    is_conmebol = fixture.get("comp") in ("continental_grp", "continental_ko", "continental", "libertadores", "sul_americana")
-    is_paulista = fixture.get("comp") in ("paulistao", "paulistao_ko")
+    comp_s = str(fixture.get("comp", ""))
+    is_conmebol = comp_s.startswith("continental") or comp_s in ("libertadores", "sul_americana")
+    is_paulista = comp_s in ("paulistao", "paulistao_ko")
     target_fed = "CONMEBOL" if is_conmebol else "CBF"
     eligible = [
         r for r in ref_state["referees"]

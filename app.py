@@ -227,6 +227,37 @@ def _build_view_payload(state: dict) -> dict:
             "sporting_targets_preview": sporting_targets_preview,
             "torcida_view": torcida.build_torcida_view_data(state),
             "cbf_politics": refereeing.ensure_refereeing_v82(state).get("cbf_politics", {}),
+            "season_goal_replays": fb.get("season_goal_replays", []),
+            "top_scorers": [
+                {
+                    "id": p["id"],
+                    "name": p["name"],
+                    "pos": p["pos"],
+                    "shirt_number": p.get("shirt_number", 0),
+                    "goals": int(p.get("goals", 0)),
+                    "assists": int(p.get("assists", 0)),
+                    "apps": int(p.get("apps", 0)),
+                    "ovr": int(p.get("ovr", 70)),
+                    "replays": [
+                        {
+                            "id": g["id"],
+                            "minute": g["minute"],
+                            "stoppage": g.get("stoppage", 0),
+                            "archetype": g["archetype"],
+                            "scoreAfter": g["scoreAfter"],
+                            "opp": g["awayTeam"] if g["homeTeam"] == "São Paulo" else g["homeTeam"],
+                            "comp_name": g.get("comp_name", ""),
+                            "date": g.get("date", ""),
+                        }
+                        for g in fb.get("season_goal_replays", [])
+                        if int(g.get("scorerId", -999)) == int(p["id"])
+                    ][::-1],
+                }
+                for p in sorted(
+                    fb.get("squad", []),
+                    key=lambda x: (-int(x.get("goals", 0)), -int(x.get("assists", 0)), -int(x.get("ovr", 0))),
+                )[:15]
+            ],
         },
         "catalog": {
             "reforms": statute.REFORMS,
@@ -478,6 +509,13 @@ def api_action():
         ok, m = engine.action_skip_press_conference(STATE); msgs = [m]
     elif kind == "start_signing_press_conference":
         ok, m = engine.action_start_signing_press_conference(STATE, int(body.get("player_id", 0))); msgs = [m]
+    elif kind == "update_matchday_prefs":
+        ok, m = engine.action_update_matchday_prefs(
+            STATE,
+            body.get("matchday_mode"),
+            body.get("auto_goal_replay"),
+            body.get("matchday_speed"),
+        ); msgs = [m] if m else []
 
     return jsonify({"ok": ok, "messages": msgs, "vote_result": vote_res, "data": _build_view_payload(STATE)})
 

@@ -62,7 +62,7 @@ const SCREEN_META = {
     title: "Infraestrutura do Clube",
     tabs: [["ativos", "MorumBIS, CT & Cotia"], ["obras", "Projetos & Megaobras"]],
   },
-  elenco: { title: "Elenco Profissional", tabs: [["plantel", "Plantel & Gestão Ativa"], ["contratos", "Contratos & Renovações"], ["dm", "Departamento Médico (DM)"]] },
+  elenco: { title: "Elenco Profissional", tabs: [["plantel", "Plantel & Gestão Ativa"], ["artilharia", "Artilharia & Gols"], ["contratos", "Contratos & Renovações"], ["dm", "Departamento Médico (DM)"]] },
   tecnico: {
     title: "Técnico & Tática",
     tabs: [
@@ -783,19 +783,30 @@ function renderMatchReportHtml(rep, inModal = true) {
   return `
     ${inModal ? `<div class="modal-hdr">
       <div>
-        <div class="muted">${compLink(rep.comp_name)} • ${fmtDateBR(rep.date)} ${rep.home && rep.attendance ? `• MorumBIS (${rep.attendance.toLocaleString("pt-BR")} pag.)` : ""}</div>
+        <div class="muted">${compLink(rep.comp_name)} • ${fmtDateBR(rep.date)} ${rep.home && rep.attendance ? `• MorumBIS (${rep.attendance.toLocaleString("pt-BR")} pag.)` : ""}${rep.crowd_pulse_final ? ` • Pulso: ${esc(rep.crowd_pulse_final)}` : ""}</div>
         <h3 style="margin:3px 0 0;font-size:21px">${clubLink(ht, rep.home ? "spfc-inline" : "")} <span style="padding:0 8px">${hg} × ${ag}</span> ${clubLink(at, !rep.home ? "spfc-inline" : "")} ${pha ? `<span class="tag-pill warn">(${pha[0]}-${pha[1]} pên.)</span>` : ""}</h3>
       </div>
-      <button class="icon-close" onclick="closeModal('modal-match')">✕</button>
+      <div class="flex-row" style="gap:6px">
+        ${Array.isArray(rep.momentum) && typeof openMatchdayLive === "function" ? `<button class="fm-btn sm primary" onclick="closeModal('modal-match');openMatchdayLive(DATA.state.football.match_reports.find(m=>Number(m.match_id)===${Number(rep.match_id || 0)})||DATA.state.football.last_match)">Rever Visão de Camarote</button>` : ""}
+        <button class="icon-close" onclick="closeModal('modal-match')">✕</button>
+      </div>
     </div>` : `
-      <div style="font-size:22px;font-weight:800;margin-bottom:6px">${clubLink(ht, rep.home ? "spfc-inline" : "")} ${hg} × ${ag} ${clubLink(at, !rep.home ? "spfc-inline" : "")} ${pha ? `(${pha[0]}-${pha[1]} pên.)` : ""}</div>
-      <div class="muted" style="margin-bottom:8px">${compLink(rep.comp_name)} • ${fmtDateBR(rep.date)} • Esquema: <b>${rep.formation} • ${esc(rep.style)} • ${esc(rep.mentality)}</b></div>
+      <div class="between" style="flex-wrap:wrap;gap:8px;margin-bottom:6px">
+        <div style="font-size:22px;font-weight:800">${clubLink(ht, rep.home ? "spfc-inline" : "")} ${hg} × ${ag} ${clubLink(at, !rep.home ? "spfc-inline" : "")} ${pha ? `(${pha[0]}-${pha[1]} pên.)` : ""}</div>
+        ${Array.isArray(rep.momentum) && typeof openMatchdayLive === "function" ? `<button class="fm-btn sm primary" onclick="openMatchdayLive(DATA.state.football.last_match)">Rever Visão de Camarote</button>` : ""}
+      </div>
+      <div class="muted" style="margin-bottom:8px">${compLink(rep.comp_name)} • ${fmtDateBR(rep.date)} • Esquema: <b>${rep.formation} • ${esc(rep.style)} • ${esc(rep.mentality)}</b>${rep.crowd_pulse_final ? ` • Pulso: <b>${esc(rep.crowd_pulse_final)}</b>` : ""}</div>
     `}
+
+    ${Array.isArray(rep.momentum) && typeof renderMomentumSvgHtml === "function" ? `<div class="fm-panel" style="margin-bottom:10px">
+      <div class="fm-panel-hdr"><span class="fm-panel-title">Momentum Territorial (0'–90')</span><span class="muted" style="font-size:11px">Clique no ⚽ p/ Replay 2D</span></div>
+      <div class="fm-panel-body" style="padding:8px 12px">${renderMomentumSvgHtml(rep, 90, `mr_${rep.match_id || 0}`)}</div>
+    </div>` : ""}
 
     ${ref ? `<div class="budget-row" style="margin-bottom:10px;border-left:3px solid ${ref.error_against_spfc ? "#ef4444" : "#3b82f6"}">
       <div class="between" style="flex-wrap:wrap;gap:8px">
         <div>
-          <b>Arbitragem:</b> ${esc(ref.name)} (${esc(ref.cadre)}/${esc(ref.uf)} • ${esc(ref.profile)})
+          <b>Arbitragem:</b> ${esc(ref.name)} (${esc(ref.federation || ref.cadre)}/${esc(ref.uf)} • ${esc(ref.profile)})
           <span class="tag-pill ${refTone}" style="margin-left:6px">Nota ${Number(ref.rating).toFixed(1)}/10</span>
           ${ref.capital_error ? `<div style="color:${ref.error_against_spfc ? "#fca5a5" : "#fcd34d"};margin-top:4px;font-size:12px"><b>Lance Capital:</b> ${esc(ref.capital_error)}</div>` : ""}
           ${ref.cbf_outcome ? `<div class="muted" style="margin-top:3px"><b>Comissão CBF:</b> ${esc(ref.cbf_outcome)}</div>` : ""}
@@ -825,11 +836,12 @@ function renderMatchReportHtml(rep, inModal = true) {
 
         <div class="fm-panel">
           <div class="fm-panel-hdr"><span class="fm-panel-title">Linha do Tempo de Eventos</span></div>
-          <div class="fm-panel-body tight">
+          <div class="fm-panel-body tight thin-scroll" style="max-height:320px;overflow-y:auto">
             ${(rep.events || []).length ? rep.events.map(e => `
-              <div class="mr-timeline-item ${e.type === "erro_arbitragem" ? "ref-err" : ""}">
-                <b class="num" style="min-width:28px;color:#fcd34d">${e.min}'</b>
-                <span>${esc(e.text)}</span>
+              <div class="mr-timeline-item ${e.type === "erro_arbitragem" ? "ref-err" : ""}" style="display:flex;align-items:center;gap:8px">
+                <b class="num" style="min-width:34px;color:#fcd34d">${e.stoppage > 0 ? `${e.min}'+${e.stoppage}` : `${e.min}'`}</b>
+                <span style="flex:1">${esc(e.text)}</span>
+                ${e.type === "gol" && e.replay_id ? `<button class="fm-btn sm primary replay-inline-btn" onclick="openGoalReplayById('${escAttr(e.replay_id)}', ${rep.match_id || 0})">▶ Replay 2D</button>` : ""}
               </div>
             `).join("") : `<div style="padding:10px" class="muted">Jogo truncado sem grandes lances capitais.</div>`}
           </div>
@@ -1333,6 +1345,16 @@ async function advanceWeek() {
       await maybeMonthlyAutosave();
     }
     INBOX_VISITED_FOR_UNREAD = false;
+    const mdMode = DATA?.state?.ui_prefs?.matchday_mode || "live";
+    if (res.live_match && mdMode !== "fast" && typeof openMatchdayLive === "function") {
+      openMatchdayLive(res.live_match, () => {
+        if (!res.ok || SCREEN !== "home") {
+          showToast(res.messages, !res.ok);
+        }
+        renderAll();
+      });
+      return;
+    }
     // Na Home zero-scroll não empilha banner de resultados/mensagens; apenas erros ou fora da Home exibem toast flutuante
     if (!res.ok || SCREEN !== "home") {
       showToast(res.messages, !res.ok);
@@ -1833,7 +1855,7 @@ function renderHomeWidget(widgetId, slotIdx) {
         <div class="slot-hdr-right">${sel}<button class="fm-btn sm" onclick="goScreen('tecnico','plano')">Modelo</button></div>
       </div>
       <div class="fm-panel-body">
-        <div class="stat-row"><div class="stat-ico g">${ts.goals_for}</div><div><b>Gols Marcados</b><div class="muted">${ts.matches_played} jogos disputados</div></div></div>
+        <div class="stat-row" style="cursor:pointer" onclick="goScreen('elenco','artilharia')" title="Ver Artilharia e Replays 2D dos gols"><div class="stat-ico g">${ts.goals_for}</div><div><b>Gols Marcados</b><div class="muted">${ts.matches_played} jogos • Ver Artilharia &amp; Replays</div></div></div>
         <div class="stat-row"><div class="stat-ico r">${ts.goals_against}</div><div><b>Gols Sofridos</b><div class="muted">Força DEF ${mm.def} / ATA ${mm.atk}</div></div></div>
         <div class="stat-row"><div class="stat-ico a">${ts.yellow_cards}</div><div><b>Cartões Amarelos</b><div class="muted">Vermelhos: ${ts.red_cards}</div></div></div>
         <div class="stat-row"><div class="stat-ico b">${Math.round(ts.avg_attendance / 1000)}k</div><div><b>Público Médio MorumBIS</b><div class="muted">${ts.avg_attendance.toLocaleString("pt-BR")} pagantes</div></div></div>
@@ -4471,6 +4493,37 @@ function viewElenco(sub) {
         </div>
       </div>
     `;
+  }
+
+  if (sub === "artilharia") {
+    const scorers = c.top_scorers || [];
+    const archLbls = (window.PITCH_CONSTANTS_V91 && window.PITCH_CONSTANTS_V91.ARCHETYPE_LABELS) || {};
+    return `<div class="fm-panel">
+      <div class="fm-panel-hdr">
+        <span class="fm-panel-title">Artilharia &amp; Gols da Temporada — Replays 2D (60Hz)</span>
+        <span class="muted">${(c.season_goal_replays || []).length} gol(s) salvos via GoalReplaySeed</span>
+      </div>
+      <div class="fm-panel-body tight thin-scroll" style="max-height:70vh;overflow-y:auto">
+        <table class="fm-table">
+          <thead><tr><th>#</th><th>Atleta</th><th>Pos</th><th>J</th><th>Gols</th><th>Assist.</th><th>Replays 2D dos Gols</th></tr></thead>
+          <tbody>
+            ${scorers.map(sc => `<tr>
+              <td class="num">${sc.shirt_number || "—"}</td>
+              <td><b class="fm-link" onclick="openPlayerModal(${sc.id})">${esc(sc.name)}</b></td>
+              <td><span class="tag-pill">${sc.pos}</span></td>
+              <td class="num">${sc.apps}</td>
+              <td class="num"><b style="color:${sc.goals > 0 ? "var(--green)" : "inherit"}">${sc.goals}</b></td>
+              <td class="num">${sc.assists}</td>
+              <td>
+                ${sc.replays && sc.replays.length
+                  ? `<div class="flex-row" style="flex-wrap:wrap;gap:5px">${sc.replays.slice(0, 6).map(r => `<button class="fm-btn sm primary replay-inline-btn" title="${escAttr(r.comp_name)} vs ${escAttr(r.opp)} (${r.scoreAfter}) • ${escAttr(archLbls[r.archetype] || r.archetype)}" onclick="openGoalReplayById('${escAttr(r.id)}')">▶ ${r.minute}' vs ${esc(r.opp)}</button>`).join("")}</div>`
+                  : `<span class="muted" style="font-size:11px">Sem gols registrados nesta temporada</span>`}
+              </td>
+            </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
   }
 
   const trustedIds = new Set((c.coach_status && c.coach_status.trusted_player_ids) || []);

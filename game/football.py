@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from . import (
     data, finance, infrastructure, refereeing, scout_system,
     coaches, competitions_pyramid, competition_prizes, torcida,
+    psychometrics, match_live,
 )
 
 
@@ -2786,10 +2787,11 @@ def _handle_early_elimination(state: dict, comp_label: str, hole_mi: float, chur
 
 
 def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
-    """Executa simulação v7 (Dixon-Coles 9x9, α=0,030), arbitragem com nota/erros, DM transparente,
-       estatísticas completas FM (posse, chutes, no alvo, xG, desarmes, escanteios, cartões, notas individuais)
-       e salva relatório completo clicável por match_id.
+    """Executa simulação v9.1 minuto a minuto (Poisson Não-Homogêneo coerente com Dixon-Coles),
+       arbitragem com nota/erros, DM transparente, estatísticas completas, Momentum[1..90],
+       resumo de intervalo e GoalReplaySeed compacto para Replay 2D 60Hz (11x11).
     """
+    psychometrics.ensure_psychometrics_v9(state)
     fb = state["football"]
     eff = finance.budget_area_effects(state)
     med_mods = compute_medical_modifiers(state)
@@ -2801,97 +2803,38 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
     home = fixture["home"]
     is_derby = opp_name in data.RIVAIS
 
-    sp_goals, opp_goals = sample_dixon_coles_score(model["lambda_sp"], model["lambda_opp"])
+    mid = int(fb.get("next_match_id", 1))
+    fb["next_match_id"] = mid + 1
 
     # Arbitragem da partida (nota 0–10 + eventual erro capital que pode impactar placar/cartão)
-    ref_eval = refereeing.evaluate_match_refereeing(state, fixture, sp_goals, opp_goals, is_derby)
-    sp_goals = max(0, sp_goals + int(ref_eval.get("goal_delta_sp", 0)))
-    opp_goals = max(0, opp_goals + int(ref_eval.get("goal_delta_opp", 0)))
+    ref_eval = refereeing.evaluate_match_refereeing(state, fixture, 1, 1, is_derby)
 
-    posse_sp = int(max(32, min(69, 50 + (model["mid"] - fixture["opp_str"]) * 0.85
-                               + (5 if plan["style"] == "posse" else -4 if plan["style"] == "contra_ataque" else 0)
-                               + random.randint(-4, 4))))
-    posse_opp = 100 - posse_sp
-
-    sp_shots = max(sp_goals + 2, int(model["lambda_sp"] * 7.2 + random.randint(0, 5)))
-    opp_shots = max(opp_goals + 2, int(model["lambda_opp"] * 7.2 + random.randint(0, 5)))
-    sp_sot = max(sp_goals, min(sp_shots, int(round(sp_shots * random.uniform(0.32, 0.52)))))
-    opp_sot = max(opp_goals, min(opp_shots, int(round(opp_shots * random.uniform(0.30, 0.50)))))
-    sp_xg = round(max(0.15, model["lambda_sp"] * random.uniform(0.76, 1.26) + sp_goals * 0.14), 2)
-    opp_xg = round(max(0.12, model["lambda_opp"] * random.uniform(0.76, 1.26) + opp_goals * 0.14), 2)
-    sp_tackles = random.randint(12, 24)
-    opp_tackles = random.randint(12, 24)
-    sp_corners = max(1, int(round(sp_shots * 0.36 + random.randint(-1, 2))))
-    opp_corners = max(1, int(round(opp_shots * 0.36 + random.randint(-1, 2))))
-
-    card_mult = float(next((r.get("card_tendency", 1.0) for r in fb.get("refereeing", {}).get("referees", []) if r["id"] == ref_eval["referee_id"]), 1.0))
-    sp_yellow = max(0, int(round(random.randint(1, 3) * card_mult)))
-    opp_yellow = max(0, int(round(random.randint(1, 4) * card_mult)))
-    sp_red = int(ref_eval.get("extra_red_sp", 0)) + (1 if random.random() < (0.05 * card_mult) else 0)
-    opp_red = 1 if random.random() < (0.06 * card_mult) else 0
+    # Simulação minuto a minuto coerente com Dixon-Coles e Psicologia v9.0
+    sim = match_live.simulate_match_minute_by_minute(state, fixture, model, ref_eval, match_id=mid)
+    sp_goals = sim["sp_goals"]
+    opp_goals = sim["opp_goals"]
+    posse_sp = sim["posse_sp"]
+    sp_shots = sim["sp_shots"]
+    opp_shots = sim["opp_shots"]
+    sp_yellow = sim["sp_yellow"]
+    sp_red = sim["sp_red"]
+    penalties = sim["penalties"]
+    events = sim["events"]
+    player_ratings = sim["player_ratings"]
+    won = sim["won"]
+    lost = sim["lost"]
+    draw = sim["draw"]
+    stats = sim["stats"]
 
     fb["yellow_cards"] = fb.get("yellow_cards", 0) + sp_yellow
     fb["red_cards"] = fb.get("red_cards", 0) + sp_red
 
-    events = []
-    attackers = [p for p in lineup if p["pos"] in ("ATA", "MEI")] or lineup
-    midfielders = [p for p in lineup if p["pos"] in ("MEI", "VOL", "LD", "LE")] or lineup
-
-    def pick_scorer():
-        weights = [max(1, (p["ovr"] - 55) * (3.2 if p["pos"] == "ATA" else 1.6 if p["pos"] == "MEI" else 0.45)) for p in lineup]
-        return random.choices(lineup, weights=weights, k=1)[0]
-
-    def pick_assister(sid):
-        pool = [p for p in midfielders + attackers if p["id"] != sid] or lineup
-        return random.choice(pool)
-
-    player_match_goals = {}
-    player_match_assists = {}
-    player_match_cards = {}
-
-    for _ in range(sp_goals):
-        sc = pick_scorer()
-        asst = pick_assister(sc["id"])
-        sc["goals"] += 1; asst["assists"] += 1
-        player_match_goals[sc["id"]] = player_match_goals.get(sc["id"], 0) + 1
-        player_match_assists[asst["id"]] = player_match_assists.get(asst["id"], 0) + 1
-        events.append({"min": random.randint(3, 89), "team": "SPFC", "type": "gol",
-                       "text": f"GOL DO SÃO PAULO! {sc['name']} finaliza com passe de {asst['name']}."})
-    for _ in range(opp_goals):
-        events.append({"min": random.randint(3, 89), "team": "OPP", "type": "gol", "text": f"Gol do {opp_name}."})
-    for _ in range(random.randint(2, 3)):
-        p = random.choice(lineup)
-        events.append({"min": random.randint(5, 88), "team": "SPFC", "type": "chance",
-                       "text": f"Boa chegada tricolor: {p['name']} leva perigo à área adversária."})
-
-    # Cartões na linha do tempo
-    for _ in range(min(sp_yellow, len(lineup))):
-        cp = random.choice(lineup)
-        player_match_cards[cp["id"]] = "A"
-        events.append({"min": random.randint(12, 87), "team": "SPFC", "type": "cartao",
-                       "text": f"Cartão amarelo para {cp['name']} (São Paulo)."})
-    if sp_red > 0 and lineup:
-        rp = random.choice(lineup)
-        player_match_cards[rp["id"]] = "V"
-        events.append({"min": random.randint(38, 86), "team": "SPFC", "type": "expulsao",
-                       "text": f"EXPULSÃO! {rp['name']} recebe cartão vermelho."})
-    if ref_eval.get("timeline_event"):
-        events.append(ref_eval["timeline_event"])
-
-    penalties = None
-    if fixture.get("knockout") and sp_goals == opp_goals:
-        sp_pen, opp_pen = random.randint(3, 5), random.randint(3, 5)
-        if sp_pen == opp_pen:
-            if random.random() < 0.52:
-                sp_pen += 1
-            else:
-                opp_pen += 1
-        penalties = (sp_pen, opp_pen)
-        hp_t = "São Paulo" if home else opp_name
-        ap_t = opp_name if home else "São Paulo"
-        hp_g, ap_g = (sp_pen, opp_pen) if home else (opp_pen, sp_pen)
-        events.append({"min": 90, "team": "SPFC" if sp_pen > opp_pen else "OPP", "type": "penaltis",
-                       "text": f"Pênaltis: {hp_t} {hp_g} × {ap_g} {ap_t}."})
+    # Atualiza artilharia/assistências acumuladas da temporada no elenco
+    pg_map = sim["player_goals"]
+    pa_map = sim["player_assists"]
+    for p in lineup:
+        p["goals"] += int(pg_map.get(p["id"], 0))
+        p["assists"] += int(pa_map.get(p["id"], 0))
 
     # Físico, estado do gramado, DM transparente e registro detalhado de lesões
     med = fb.setdefault("medical", create_initial_medical())
@@ -2920,42 +2863,13 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
                 "injury_type": inj_type, "severity": severity, "games_out": adj_games,
                 "return_est": f"~{adj_games * 4} dias ({adj_games} jogos)",
             })
-            events.append({"min": random.randint(20, 84), "team": "SPFC", "type": "lesao",
+            events.append({"min": random.randint(20, 84), "stoppage": 0, "team": "SPFC", "type": "lesao",
                            "text": f"DM: {p['name']} deixa o campo sentindo {inj_type} ({severity}, {adj_games}J)."})
     for p in fb["squad"]:
         if p["id"] not in lineup_ids and p["injured"] == 0 and not p.get("separated"):
             p["fitness"] = min(100, p["fitness"] + max(8, 15 + med_mods["total_recovery_bonus"]))
 
-    events.sort(key=lambda e: e["min"])
-
-    won = sp_goals > opp_goals or (penalties is not None and penalties[0] > penalties[1])
-    lost = sp_goals < opp_goals or (penalties is not None and penalties[0] < penalties[1])
-    draw = not won and not lost
-
-    # Notas individuais resumidas dos 11 titulares do SPFC (5.0 a 9.5) + MVP
-    player_ratings = []
-    for p in lineup:
-        g_p = player_match_goals.get(p["id"], 0)
-        a_p = player_match_assists.get(p["id"], 0)
-        card_p = player_match_cards.get(p["id"])
-        base_r = 6.7 if won else (6.3 if draw else 5.8)
-        base_r += (p["ovr"] - 70) * 0.03 + g_p * 1.15 + a_p * 0.65
-        if p["pos"] in ("GOL", "ZAG", "LD", "LE") and opp_goals == 0:
-            base_r += 0.55
-        elif p["pos"] in ("GOL", "ZAG") and opp_goals >= 2:
-            base_r -= 0.45
-        if card_p == "A":
-            base_r -= 0.25
-        elif card_p == "V":
-            base_r -= 1.25
-        rating = round(_clamp(base_r + random.uniform(-0.45, 0.45), 4.8, 9.6), 1)
-        player_ratings.append({
-            "id": p["id"], "name": p["name"], "pos": p["pos"], "rating": rating,
-            "goals": g_p, "assists": a_p, "card": card_p, "mvp": False,
-        })
-    if player_ratings:
-        best_pr = max(player_ratings, key=lambda x: x["rating"])
-        best_pr["mvp"] = True
+    events.sort(key=lambda e: (int(e.get("min", 0)), int(e.get("stoppage", 0))))
 
     for p in fb["squad"]:
         if not p.get("separated"):
@@ -3052,28 +2966,8 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
     away_goals = opp_goals if home else sp_goals
     pen_ha = penalties if home else ((penalties[1], penalties[0]) if penalties else None)
 
-    stats = {
-        "posse_home": posse_sp if home else posse_opp,
-        "posse_away": posse_opp if home else posse_sp,
-        "shots_home": sp_shots if home else opp_shots,
-        "shots_away": opp_shots if home else sp_shots,
-        "sot_home": sp_sot if home else opp_sot,
-        "sot_away": opp_sot if home else sp_sot,
-        "xg_home": sp_xg if home else opp_xg,
-        "xg_away": opp_xg if home else sp_xg,
-        "tackles_home": sp_tackles if home else opp_tackles,
-        "tackles_away": opp_tackles if home else sp_tackles,
-        "corners_home": sp_corners if home else opp_corners,
-        "corners_away": opp_corners if home else sp_corners,
-        "yellow_home": sp_yellow if home else opp_yellow,
-        "yellow_away": opp_yellow if home else sp_yellow,
-        "red_home": sp_red if home else opp_red,
-        "red_away": opp_red if home else sp_red,
-    }
-
-    mid = int(fb.get("next_match_id", 1))
-    fb["next_match_id"] = mid + 1
     ref_clean = {k: v for k, v in ref_eval.items() if k not in ("timeline_event", "goal_delta_sp", "goal_delta_opp", "extra_red_sp")}
+    goals_replays = sim["goals_replays"]
 
     report = {
         "match_id": mid,
@@ -3081,6 +2975,7 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
         "opp": opp_name, "home": home, "home_team": home_team, "away_team": away_team,
         "home_goals": home_goals, "away_goals": away_goals,
         "sp_goals": sp_goals, "opp_goals": opp_goals, "penalties": penalties, "penalties_ha": pen_ha,
+        "penalty_kicks": sim["penalty_kicks"],
         "won": won, "lost": lost, "draw": draw, "posse": posse_sp, "sp_shots": sp_shots, "opp_shots": opp_shots,
         "stats": stats, "player_ratings": player_ratings, "referee": ref_clean,
         "attendance": attendance, "ticket_rev": ticket_rev, "events": events, "injuries": injuries,
@@ -3088,7 +2983,24 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
         "mentality": plan["mentality_label"], "coach_note": plan["note"],
         "probs": model["probs"], "factors": model["factors"],
         "spfc_metrics": model["spfc_metrics"], "opp_metrics": model["opp_metrics"],
+        # Campos v9.1 (Visão de Camarote + Replay 2D 60Hz)
+        "momentum": sim["momentum"],
+        "goals_replays": goals_replays,
+        "halftime_brief": sim["halftime_brief"],
+        "crowd_pulse_final": sim["crowd_pulse_final"],
+        "crowd_pulse_by_phase": sim["crowd_pulse_by_phase"],
+        "live_ratings_snapshots": sim["live_ratings_snapshots"],
+        "match_pressure": sim["match_pressure"],
+        "stoppage_1h": sim["stoppage_1h"],
+        "stoppage_2h": sim["stoppage_2h"],
+        "home_colors": sim["home_colors"],
+        "away_colors": sim["away_colors"],
+        "home_formation": sim["home_formation"],
+        "away_formation": sim["away_formation"],
     }
+    fb.setdefault("season_goal_replays", []).extend(goals_replays)
+    if len(fb["season_goal_replays"]) > 180:
+        fb["season_goal_replays"] = fb["season_goal_replays"][-180:]
     fb["last_match"] = report
     fb.setdefault("match_reports", []).insert(0, report)
     fb["match_reports"] = fb["match_reports"][:60]
@@ -3591,6 +3503,7 @@ def reset_season_match_counters(state: dict) -> None:
     fb["last_lineup_ids"] = []
     fb["consecutive_losses"] = 0
     fb["pitch_condition"] = 90
+    fb["season_goal_replays"] = []
     for club in fb.get("clubs", {}).values():
         club["season_matches_played"] = 0
         club["last_match_date"] = None

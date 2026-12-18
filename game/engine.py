@@ -16,6 +16,7 @@ from . import (
     data, statute, football, finance, politics, events, commercial,
     messages, cabinet_events, infrastructure, refereeing, scout_system,
     coaches, competitions_pyramid, social_feed, torcida, competition_formats,
+    psychometrics,
 )
 
 
@@ -34,8 +35,8 @@ DEFAULT_HOME_SLOTS = [
 
 
 def ensure_v8_compat(state: dict) -> dict:
-    """Garante compatibilidade total com saves v5–v8.1 ao migrar para v8.2."""
-    state["schema_version"] = 8
+    """Garante compatibilidade total com saves v5–v8.2 ao migrar para v9.1."""
+    state["schema_version"] = 9
     cab = state.setdefault("cabinet", cabinet_events.create_initial_cabinet_state())
     cab.setdefault("pending_queue", [])
     cab.setdefault("pressure_regime", "normal")
@@ -52,8 +53,12 @@ def ensure_v8_compat(state: dict) -> dict:
     if not isinstance(slots, list) or len(slots) != 7:
         ui_prefs["home_slots"] = list(DEFAULT_HOME_SLOTS)
     ui_prefs.setdefault("inbox_muted", [])
+    ui_prefs.setdefault("matchday_mode", "live")
+    ui_prefs.setdefault("auto_goal_replay", True)
+    ui_prefs.setdefault("matchday_speed", "4x")
     social_feed.ensure_social_feed(state)
     torcida.ensure_torcida_v82(state)
+    psychometrics.ensure_psychometrics_v9(state)
 
     # Garante perfis nos executivos contratados e candidatos
     exec_prof_map = {e["name"]: e.get("perfil", "tecnico") for e in ([data.EXEC_PENDING] + data.EXEC_INITIAL + data.EXEC_CANDIDATES)}
@@ -443,6 +448,7 @@ def advance_next(state: dict) -> dict:
     log_msgs = []
     med_mods = football.compute_medical_modifiers(state)
     days_advanced = 0
+    last_sp_report = None
 
     for _ in range(7):
         old_d = _parse_date(state["date"])
@@ -492,6 +498,7 @@ def advance_next(state: dict) -> dict:
         # 1. Processa todos os jogos agendados para hoje (SPFC + Séries A/B/C/D + Paulistão + CDB + Continentais)
         sp_reps = football.process_day_competitions(state)
         for rep in sp_reps:
+            last_sp_report = rep
             ht, at = rep["home_team"], rep["away_team"]
             hg, ag = rep["home_goals"], rep["away_goals"]
             placar = f"{ht} {hg} × {ag} {at}"
@@ -679,7 +686,7 @@ def advance_next(state: dict) -> dict:
         log_msgs.append(f"Avançado até {state['date'][8:]}/{state['date'][5:7]}/{state['date'][:4]} ({days_advanced} dias).")
 
     save_game(state)
-    return {"ok": True, "days_advanced": days_advanced, "messages": log_msgs}
+    return {"ok": True, "days_advanced": days_advanced, "messages": log_msgs, "live_match": last_sp_report}
 
 
 def _advance_pending_reform(state: dict) -> list[str]:
@@ -1357,6 +1364,7 @@ def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
         "pre_contract_club": None, "pre_contract_date": None,
     }
     fb["squad"].append(new_p)
+    psychometrics.ensure_psychometrics_v9(state)
     fb.setdefault("last_signed_players", []).insert(0, {
         "id": new_p["id"], "name": new_p["name"], "pos": new_p["pos"],
         "ovr": new_p["ovr"], "date": state["date"], "press_done": False,
@@ -1933,6 +1941,28 @@ def action_start_signing_press_conference(state: dict, player_id: int) -> tuple[
     state["press_conference"] = coaches.create_press_conference(state, "player_signing", rec)
     save_game(state)
     return True, f"Coletiva de apresentação de {rec['name']} iniciada."
+
+
+# ---------------- Ações v9.1: Preferências da Visão de Camarote ----------------
+def action_update_matchday_prefs(
+    state: dict,
+    matchday_mode: str | None = None,
+    auto_goal_replay: bool | None = None,
+    matchday_speed: str | None = None,
+) -> tuple[bool, str]:
+    prefs = state.setdefault("ui_prefs", {})
+    if matchday_mode in ("live", "fast"):
+        prefs["matchday_mode"] = matchday_mode
+    if auto_goal_replay is not None:
+        prefs["auto_goal_replay"] = bool(auto_goal_replay)
+    if matchday_speed in ("1x", "4x", "16x", "key", "fast"):
+        prefs["matchday_speed"] = matchday_speed
+        if matchday_speed == "fast":
+            prefs["matchday_mode"] = "fast"
+        else:
+            prefs["matchday_mode"] = "live"
+    save_game(state)
+    return True, ""
 
 
 
