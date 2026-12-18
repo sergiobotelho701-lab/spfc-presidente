@@ -677,19 +677,23 @@ def simulate_match_minute_by_minute(
             })
 
         # Snapshots de notas ao vivo e pulso do estádio
-        if st == 0 and m in (15, 30, 45, 60, 75, 90):
+        if st == 0 and m in (15, 30, 60, 75, 90):
             _snapshot_ratings(str(m))
             hg_now = sp_goals if home else opp_goals
             ag_now = opp_goals if home else sp_goals
             crowd_pulse_by_phase[str(m)] = _compute_crowd_pulse(base_torcida, home, hg_now - ag_now, home_factor_mod)
-            if m == 45:
-                avg_1h = sum(momentum[:45]) / 45.0
-                if not home:
-                    avg_1h = -avg_1h
-                halftime_brief = _generate_halftime_brief(
-                    state, fixture, sp_goals, opp_goals, avg_1h, lineup,
-                    player_live_r, match_pressure, ref_err_1h, crowd_pulse_by_phase["45"],
-                )
+        if m == 45 and st == stoppage_1h:
+            _snapshot_ratings("45")
+            hg_now = sp_goals if home else opp_goals
+            ag_now = opp_goals if home else sp_goals
+            crowd_pulse_by_phase["45"] = _compute_crowd_pulse(base_torcida, home, hg_now - ag_now, home_factor_mod)
+            avg_1h = sum(momentum[:45]) / 45.0
+            if not home:
+                avg_1h = -avg_1h
+            halftime_brief = _generate_halftime_brief(
+                state, fixture, sp_goals, opp_goals, avg_1h, lineup,
+                player_live_r, match_pressure, ref_err_1h, crowd_pulse_by_phase["45"],
+            )
 
     # Garante emissão de lance capital caso o minuto sorteado não tenha casado
     if not ref_tl_emitted and ref_tl:

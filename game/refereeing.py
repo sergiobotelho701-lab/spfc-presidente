@@ -22,7 +22,7 @@ REFEREES_CATALOG = [
     {"id": "ref_10", "name": "Bruno Arleu de Araújo", "uf": "RJ", "cadre": "FIFA", "profile": "Polêmico", "rigor": 62, "error_rate": 0.20, "card_tendency": 1.24},
     {"id": "ref_11", "name": "Savio Pereira Sampaio", "uf": "DF", "cadre": "CBF", "profile": "Caseiro", "rigor": 63, "error_rate": 0.17, "card_tendency": 1.12},
     {"id": "ref_12", "name": "Rafael Rodrigo Klein", "uf": "RS", "cadre": "FIFA", "profile": "Permissivo", "rigor": 61, "error_rate": 0.12, "card_tendency": 0.90},
-    {"id": "ref_13", "name": "Edina Alves Batista", "uf": "SP", "cadre": "FIFA", "profile": "Rigoroso", "rigor": 77, "error_rate": 0.11, "card_tendency": 1.16, "federation": "CBF", "country": "Brasil"},
+    {"id": "ref_13", "name": "Edina Alves Batista", "uf": "SP", "cadre": "FIFA", "profile": "Rigorosa", "rigor": 77, "error_rate": 0.11, "card_tendency": 1.16, "federation": "CBF", "country": "Brasil"},
     {"id": "ref_14", "name": "Wilton C. D. Oliveira", "uf": "BA", "cadre": "CBF", "profile": "Polêmico", "rigor": 59, "error_rate": 0.22, "card_tendency": 1.30, "federation": "CBF", "country": "Brasil"},
 ]
 
@@ -99,6 +99,7 @@ def create_initial_refereeing() -> dict:
         "cbf_politics": {
             "alignment": 50,            # 0..100 relação institucional com a CBF
             "error_reduction_rounds": 0,# rodadas com menor chance de erro contra o SPFC após pressão acolhida
+            "pressure_cooldown_days": 0,# carência entre ações institucionais de pressão na CBF
             "allies_in_cbf": 0,         # aliados nomeados em comissões
             "ally_cooldown_days": 0,    # carência entre indicações
             "election_active": False,
@@ -117,12 +118,15 @@ def ensure_refereeing_v82(state: dict) -> dict:
     for r in ref_state.get("referees", []):
         r.setdefault("federation", "CONMEBOL" if str(r.get("id", "")).startswith("conm_") else "CBF")
         r.setdefault("country", "Brasil" if r["federation"] == "CBF" else "América do Sul")
+        if r.get("name") == "Edina Alves Batista" and r.get("profile") == "Rigoroso":
+            r["profile"] = "Rigorosa"
     for cr in CONMEBOL_REFEREES:
         if cr["id"] not in existing_ids:
             ref_state["referees"].append(_make_ref_entry(cr))
     pol = ref_state.setdefault("cbf_politics", {})
     pol.setdefault("alignment", 50)
     pol.setdefault("error_reduction_rounds", 0)
+    pol.setdefault("pressure_cooldown_days", 0)
     pol.setdefault("allies_in_cbf", 0)
     pol.setdefault("ally_cooldown_days", 0)
     pol.setdefault("election_active", False)
@@ -340,6 +344,12 @@ def file_cbf_complaint(state: dict, match_ref_id: str, request_veto: bool = Fals
     if rec.get("complained"):
         return False, f"O clube já protocolou ofício na CBF referente a {rec['name']} nesta partida."
 
+    if request_veto:
+        pol_acts = int(state["politics"].get("political_actions_left", 0))
+        if pol_acts < 1:
+            return False, "Sem ações políticas disponíveis nesta semana (renova toda segunda-feira) para pedir veto/geladeira."
+        state["politics"]["political_actions_left"] = max(0, pol_acts - 1)
+
     ref_obj = next((r for r in ref_state["referees"] if r["id"] == rec["referee_id"]), None)
     jur_exec = next((e for e in state["politics"]["executives"] if e["role"] == "juridico"), None)
     jur_bonus = ((jur_exec["skill"] - 65) * 0.008) if jur_exec else -0.05
@@ -409,6 +419,8 @@ def tick_cbf_politics(state: dict, days: int = 1) -> None:
     pol = ref_state["cbf_politics"]
     if pol.get("ally_cooldown_days", 0) > 0:
         pol["ally_cooldown_days"] = max(0, int(pol["ally_cooldown_days"]) - int(days))
+    if pol.get("pressure_cooldown_days", 0) > 0:
+        pol["pressure_cooldown_days"] = max(0, int(pol["pressure_cooldown_days"]) - int(days))
 
     year = int(state["date"][:4])
     month = int(state["date"][5:7])
@@ -419,28 +431,32 @@ def tick_cbf_politics(state: dict, days: int = 1) -> None:
 
 
 def file_cbf_pressure(state: dict, match_ref_id: str | None = None, request_veto: bool = True) -> tuple[bool, str]:
-    """Ação política de pressão formal na CBF sobre arbitragem: consome ação política semanal e produz efeito real."""
+    """Ação institucional de bastidor na Comissão de Arbitragem da CBF: ativa blindagem de 4 rodadas sem depender de um único jogo."""
     ref_state = ensure_refereeing_v82(state)
+    pol = ref_state["cbf_politics"]
+    if pol.get("pressure_cooldown_days", 0) > 0:
+        return False, f"Aguarde {pol['pressure_cooldown_days']} dia(s) para nova reunião institucional de arbitragem na CBF."
     pol_acts = int(state["politics"].get("political_actions_left", 0))
     if pol_acts < 1:
-        return False, "Sem ações políticas disponíveis nesta semana (renova toda segunda-feira) para exercer pressão formal na CBF."
-
-    target_id = match_ref_id
-    if not target_id:
-        hist = ref_state.get("history", [])
-        cand = next((h for h in hist if not h.get("complained") and (h.get("error_against_spfc") or h.get("rating", 7.0) <= 5.5)), None)
-        if not cand and hist:
-            cand = next((h for h in hist if not h.get("complained")), None)
-        if not cand:
-            return False, "Nenhuma atuação de arbitragem pendente de contestação no histórico recente."
-        target_id = cand["id"]
+        return False, "Sem ações políticas disponíveis nesta semana (renova toda segunda-feira) para exercer pressão institucional na CBF."
 
     state["politics"]["political_actions_left"] = max(0, pol_acts - 1)
-    ok, msg = file_cbf_complaint(state, target_id, request_veto=request_veto)
-    if not ok:
-        state["politics"]["political_actions_left"] = pol_acts
-        return False, msg
-    return True, f"(-1 Ação Política) {msg}"
+    pol["pressure_cooldown_days"] = 30
+    pol["error_reduction_rounds"] = max(int(pol.get("error_reduction_rounds", 0)), 4)
+    has_recent_err = any(h.get("error_against_spfc") for h in ref_state.get("history", [])[:5])
+    if has_recent_err:
+        state["metrics"]["torcida"] = min(100, int(state["metrics"]["torcida"]) + 2)
+        msg = (
+            "(-1 Ação Política) Reunião formal com a Comissão de Arbitragem concluída com dossiê de erros recentes! "
+            "Risco de erros contra o SPFC reduzido por 4 rodadas CBF e +2 Torcida."
+        )
+    else:
+        pol["alignment"] = max(5, int(pol.get("alignment", 50)) - 3)
+        msg = (
+            "(-1 Ação Política) Pressão preventiva protocolada na CBF: risco de erros reduzido por 4 rodadas CBF, "
+            "mas sem erro recente houve leve desgaste institucional (-3 Relação CBF)."
+        )
+    return True, msg
 
 
 def vote_cbf_election(state: dict, slate_id: str) -> tuple[bool, str]:

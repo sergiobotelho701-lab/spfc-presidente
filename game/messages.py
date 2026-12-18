@@ -373,7 +373,7 @@ def _build_executive_message(state: dict, recent_sigs: list[str]) -> dict | None
                         {"id": "exec_autonomia", "label": "Pedir foco total no grupo atual antes de movimentar mercado",
                          "hint": "+3 Relação com Técnico atual."},
                     ],
-                    "deep_link": {"screen": "mercado", "sub": "chefe", "label": "Gerir Equipe de Scout →"},
+                    "deep_link": {"screen": "mercado", "sub": "equipe", "label": "Gerir Equipe de Scout →"},
                 }))
 
         elif role == "base":
@@ -415,7 +415,7 @@ def _build_executive_message(state: dict, recent_sigs: list[str]) -> dict | None
             if sig not in recent_sigs:
                 body = (
                     f"{_tone_opening(tone, ex['name'], 'Dir. MorumBIS')} "
-                    f"A conservação atual do Estádio do MorumBIS está em {cond:.0f}% (Nível {mor.get('level', 3)}/5). "
+                    f"a conservação atual do Estádio do MorumBIS está em {cond:.0f}% (Nível {mor.get('level', 3)}/5). "
                     + (
                         "Recomendo manutenção preventiva ou modernização do gramado híbrido para não comprometer bilheteria e shows."
                         if cond < 72 else

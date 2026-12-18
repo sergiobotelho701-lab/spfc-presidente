@@ -93,9 +93,9 @@
     </nav>
 
     <div class="sb-footer">
-      <div class="sb-kpi"><span>Caixa</span><b id="sb-cash">--</b></div>
-      <div class="sb-kpi"><span>Apoio CD</span><b id="sb-cd">--</b></div>
-      <div class="sb-kpi"><span>Governança</span><b id="sb-gov">--</b></div>
+      <div class="sb-kpi" title="Governança Corporativa e Transparência (0–100)"><span>Governança</span><b id="sb-gov">--</b></div>
+      <div class="sb-kpi" title="Humor e Confiança da Torcida (0–100)"><span>Torcida</span><b id="sb-torcida">--</b></div>
+      <div class="sb-kpi" title="Moral Média do Elenco Profissional (0–100)"><span>Moral</span><b id="sb-moral">--</b></div>
     </div>
   </aside>
 
@@ -114,7 +114,7 @@
             <div class="crest-stripes"><i class="r"></i><i class="w"></i><i class="b"></i></div>
           </div>
         </div>
-        <div id="tb-pres-avatar" style="cursor:pointer" title="Perfil & Foto do Presidente" onclick="openPreMandateHub('media')"></div>
+        <div id="tb-pres-avatar" style="cursor:pointer" title="Perfil, Foto do Presidente & Mídia" onclick="openPreMandateHub('media')"></div>
         <div class="tb-title-wrap">
           <h1 id="tb-title">Início</h1>
           <div class="tb-sub" id="tb-sub">Carregando gabinete...</div>
@@ -124,7 +124,6 @@
       <div class="tb-right">
         <div class="tb-quick-pills" id="tb-pills"></div>
         <button class="tb-icon-btn" title="Hub Pré-Mandato, Novo Jogo e Saves (IndexedDB)" onclick="openPreMandateHub('saves')">Hub &amp; Saves</button>
-        <button class="tb-icon-btn" title="Personalização de Mídia e Packs" onclick="openPreMandateHub('media')">Mídia</button>
         <!-- RETÂNGULO DE DATA CLICÁVEL (ABRE O CALENDÁRIO MENSAL) -->
         <button class="tb-date-box" id="btn-calendar-top" title="Abrir Calendário Mês a Mês" onclick="openCalendarScreen()">
           <div class="tb-date-main" id="tb-date">04 JAN 2027</div>
@@ -150,43 +149,9 @@
 <!-- TOAST FLUTUANTE (NÃO EMPURRA A VIEWPORT 1920x1080) -->
 <div id="toast-area" class="toast-floating"></div>
 
-<!-- HUB PRÉ-MANDATO: NOVO JOGO, SAVES (INDEXEDDB) & CENTRAL DE MÍDIA (v8.1) -->
+<!-- HUB PRÉ-MANDATO: NOVO JOGO, SAVES (INDEXEDDB) & CENTRAL DE MÍDIA -->
 <div class="hub-backdrop" id="pre-mandate-hub">
   <div class="hub-card" id="pre-mandate-hub-card"></div>
-</div>
-
-<!-- MODAL NOVO MANDATO (COMPATIBILIDADE) -->
-<div class="modal-backdrop" id="modal-new">
-  <div class="modal-card">
-    <div class="modal-hdr">
-      <h3>Empossar Nova Chapa Presidencial (2027)</h3>
-      <button class="icon-close" onclick="closeNewGame()">✕</button>
-    </div>
-    <p class="muted">Você inicia em janeiro de 2027 sob o Estatuto Social vigente do São Paulo FC, com 260 conselheiros no parlamento, pirâmide nacional completa (Séries A–D), Infraestrutura e Scout multidisciplinar.</p>
-    <div class="field">
-      <label for="in-pres">Presidente Eleito</label>
-      <input type="text" id="in-pres" value="Marcelo Portugal Gouvêa" />
-    </div>
-    <div class="field">
-      <label for="in-vice">Vice-Presidente Eleito</label>
-      <input type="text" id="in-vice" value="Eduardo Alfano Vieira" />
-    </div>
-    <div class="field">
-      <label for="in-game-model">Modelo de Jogo do Clube (Identidade Esportiva)</label>
-      <select id="in-game-model">
-        <option value="pressao_alta" selected>Pressão Alta</option>
-        <option value="posse">Posse de Bola</option>
-        <option value="equilibrado">Equilibrado</option>
-        <option value="transicao_rapida">Transição Rápida</option>
-        <option value="bloco_baixo">Bloco Baixo / Reativo</option>
-        <option value="jogo_direto">Jogo Direto / Vertical</option>
-      </select>
-    </div>
-    <div class="modal-actions">
-      <button class="fm-btn" onclick="closeNewGame()">Cancelar</button>
-      <button class="fm-btn primary" onclick="startNewGame()">Confirmar Posse</button>
-    </div>
-  </div>
 </div>
 
 <!-- MODAL EVENTO DE GABINETE — DOSSIÊ PRESIDENCIAL (v7) -->

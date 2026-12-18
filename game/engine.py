@@ -323,7 +323,7 @@ def compute_blocking_tasks(state: dict) -> list[dict]:
         return tasks
 
     cab_ev = state.get("cabinet", {}).get("active")
-    if cab_ev and cab_ev.get("options"):
+    if cab_ev and cab_ev.get("options") and not cab_ev.get("deferred"):
         dl = int(cab_ev.get("days_left", cab_ev.get("urgencyDays", 5)))
         tasks.append({
             "id": f"cabinet_{cab_ev['id']}",
@@ -752,6 +752,9 @@ def _process_year_end(state: dict, old_year: int, new_year: int) -> list[str]:
 
     # 1. Arquiva a temporada completa (todas as competições, Séries A/B/C/D, ambas Continentais + finanças)
     snap = football.archive_current_season(state, net, debt_end)
+    fb["season_goal_replays"] = []
+    if fb.get("match_reports"):
+        fb["match_reports"] = fb["match_reports"][:25]
 
     sp = fin["macro"]["spread_risco_anual"]
     if net < -15.0:
@@ -1230,20 +1233,6 @@ def action_reply_message(state: dict, msg_id: int, choice_id: str) -> tuple[bool
     return ok, msg
 
 
-def action_hire_scout_chief(state: dict, chief_name: str) -> tuple[bool, str]:
-    cand = next((c for c in data.SCOUT_CHIEFS if c["name"] == chief_name), None)
-    if not cand:
-        return False, "Chefe de Scout não encontrado."
-    if state["football"]["scout"]["chief"]["name"] == chief_name:
-        return False, f"{chief_name} já comanda o Departamento de Scout."
-    state["football"]["scout"]["chief"] = deepcopy(cand)
-    football.refresh_monthly_scout_report(state)
-    cap = football.scout_capacity(state)
-    msg = f"{chief_name} contratado como Chefe de Scout! Capacidade atual: {cap}/100 (relatório atualizado)."
-    add_news(state, "Scout", msg); save_game(state)
-    return True, msg
-
-
 def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
     """Contrata atleta listado no relatório mensal do Scout (Pedidos do Treinador OU Oportunidades de Mercado)."""
     fb = state["football"]
@@ -1480,48 +1469,6 @@ def action_respond_offer(state: dict, offer_id: int, accept: bool) -> tuple[bool
         f"Lucro contábil DRE: R$ {acc_profit:+.1f} mi).{cotia_tag}"
     )
     add_news(state, "Mercado", msg); save_game(state)
-    return True, msg
-
-
-def action_renegotiate_salary(state: dict, player_id: int) -> tuple[bool, str]:
-    """v8.0 — Redução salarial arbitrária em contrato vigente é recusada (use Negociação de Renovação)."""
-    p = next((x for x in state["football"]["squad"] if x["id"] == player_id), None)
-    if not p:
-        return False, "Atleta não encontrado."
-    months_left = football.player_contract_months_left(state, p)
-    if months_left > 12 or p["age"] < 33 or p["ovr"] > 73:
-        p["morale"] = max(15, p["morale"] - 10)
-        p["unhappy_reason"] = "Irritado com tentativa arbitrária de redução salarial"
-        msg = (
-            f"{p['name']} recusou IMEDIATAMENTE a redução salarial unilateral (contrato vigente) e ficou irritado "
-            f"(moral -10). Reduções só ocorrem na Negociação de Renovação de veteranos 33+ sem mercado forte."
-        )
-        save_game(state)
-        return False, msg
-    return False, (
-        f"{p['name']} está na zona de renovação: use 'Negociar Renovação' (reduções só para veteranos 33+ sem mercado)."
-    )
-
-
-def action_hire_coach(state: dict, coach_name: str) -> tuple[bool, str]:
-    cand = next((c for c in data.COACH_MARKET if c["name"] == coach_name), None)
-    if not cand:
-        return False, "Técnico não encontrado."
-    fin = state["finance"]
-    multa = round(state["football"]["coach"]["salary"] * 3.0, 1)
-    if fin["cash"] < multa:
-        return False, f"Caixa insuficiente para multa rescisória de R$ {multa:.1f} mi."
-    fin["cash"] = round(fin["cash"] - multa, 2)
-    fin["dre_ytd"]["operacao_futebol"] = round(fin["dre_ytd"]["operacao_futebol"] + multa, 2)
-    fin["cf_ytd"]["saidas_operacional"] = round(fin["cf_ytd"]["saidas_operacional"] + multa, 2)
-    fin["ytd_exp"]["Operação do futebol"] = round(fin["ytd_exp"].get("Operação do futebol", 0.0) + multa, 2)
-    old_name = state["football"]["coach"]["name"]
-    state["football"]["coach"] = {**deepcopy(cand), "contract_end": state["season"] + 2}
-    # Novo técnico atualiza imediatamente os pedidos de características para o Scout!
-    football.refresh_monthly_scout_report(state)
-    prof = "Adaptável" if cand["adaptability"] >= 65 else ("Moderado" if cand["adaptability"] >= 42 else "Teimoso")
-    msg = f"{old_name} demitido (multa R$ {multa:.1f} mi). {coach_name} ({cand['preferred_formation']}, {prof}) assume e envia novos pedidos ao Scout!"
-    add_news(state, "Futebol", msg); save_game(state)
     return True, msg
 
 
@@ -1916,14 +1863,6 @@ def action_cbf_ally_position(state: dict) -> tuple[bool, str]:
 
 def action_answer_press_conference(state: dict, answers: list[str] | None = None, delegated: bool = False) -> tuple[bool, str]:
     ok, msg = coaches.answer_press_conference(state, answers=answers, delegated=delegated)
-    if ok:
-        add_news(state, "Imprensa", msg)
-        save_game(state)
-    return ok, msg
-
-
-def action_skip_press_conference(state: dict) -> tuple[bool, str]:
-    ok, msg = coaches.skip_press_conference(state)
     if ok:
         add_news(state, "Imprensa", msg)
         save_game(state)

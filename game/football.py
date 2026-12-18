@@ -2550,9 +2550,9 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
         "opp_range": opp_range,
         "margin_error": err_half,
         "analysis_quality": "Alta" if err_half == 1 else ("Moderada" if err_half == 2 else "Básica"),
-        "win_band": [max(3, probs["win"] - err_half * 2), min(95, probs["win"] + err_half * 2)] if probs else [30, 40],
-        "draw_band": [max(5, probs["draw"] - err_half), min(60, probs["draw"] + err_half)] if probs else [25, 32],
-        "loss_band": [max(3, probs["loss"] - err_half * 2), min(95, probs["loss"] + err_half * 2)] if probs else [28, 38],
+        "win_band": [round(max(3.0, probs["win"] - err_half * 2), 1), round(min(95.0, probs["win"] + err_half * 2), 1)] if probs else [30.0, 40.0],
+        "draw_band": [round(max(5.0, probs["draw"] - err_half), 1), round(min(60.0, probs["draw"] + err_half), 1)] if probs else [25.0, 32.0],
+        "loss_band": [round(max(3.0, probs["loss"] - err_half * 2), 1), round(min(95.0, probs["loss"] + err_half * 2), 1)] if probs else [28.0, 38.0],
         "items": [
             {"label": "Qualidade Técnica", "range": f"{max(40, int(round(sp_m['O'])) - err_half)}–{min(99, int(round(sp_m['O'])) + err_half)}", "status": _band(sp_m["O"], 74, 68)},
             {"label": "Treinador e Encaixe Tático", "range": f"{max(30, int(round(t_sp)) - err_half - 1)}–{min(99, int(round(t_sp)) + err_half + 1)}", "status": _band(sp_m["mod_t"], 0.6, -0.5)},

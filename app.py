@@ -95,9 +95,6 @@ def _build_view_payload(state: dict) -> dict:
 
     att_list = fb.get("home_attendances", [])
     avg_att = int(sum(att_list) / len(att_list)) if att_list else 44200
-    sp_br = comps["brasileirao"]["table"]["São Paulo"]
-    sp_pau = comps["paulistao"]["table"]["São Paulo"]
-
     unread_msgs = sum(1 for m in state.get("messages", []) if m.get("status") == "pendente")
     blocking_tasks = engine.compute_blocking_tasks(state)
     inbox_count = unread_msgs
@@ -204,9 +201,20 @@ def _build_view_payload(state: dict) -> dict:
             "sul_americana_view": sula_view,
             "brasileirao_pos": football.get_brasileirao_position(state),
             "team_stats": {
-                "goals_for": sp_br["gp"] + sp_pau["gp"],
-                "goals_against": sp_br["gc"] + sp_pau["gc"],
-                "matches_played": sp_br["j"] + sp_pau["j"],
+                "goals_for": sum(
+                    (h.get("home_goals", 0) if h.get("home", True) else h.get("away_goals", 0))
+                    for h in fb.get("history", [])
+                    if str(h.get("date", ""))[:4] == str(state["season"])
+                ),
+                "goals_against": sum(
+                    (h.get("away_goals", 0) if h.get("home", True) else h.get("home_goals", 0))
+                    for h in fb.get("history", [])
+                    if str(h.get("date", ""))[:4] == str(state["season"])
+                ),
+                "matches_played": sum(
+                    1 for h in fb.get("history", [])
+                    if str(h.get("date", ""))[:4] == str(state["season"])
+                ),
                 "yellow_cards": fb.get("yellow_cards", 0),
                 "red_cards": fb.get("red_cards", 0),
                 "avg_attendance": avg_att,
@@ -262,10 +270,8 @@ def _build_view_payload(state: dict) -> dict:
         "catalog": {
             "reforms": statute.REFORMS,
             "styles": football.TACTICS_STYLE,
-            "mentalities": football.MENTALITIES,
             "exec_roles": data.EXEC_ROLES,
             "coach_market": fb.get("coach_market", data.COACH_MARKET),
-            "scout_chiefs": data.SCOUT_CHIEFS,
             "medical_chiefs": data.MEDICAL_CHIEFS,
             "budget_specs": data.BUDGET_AREA_SPECS,
             "scout_role_labels": scout_system.ROLE_LABELS,
@@ -434,8 +440,6 @@ def api_action():
         ok, msgs = engine.action_resolve_cabinet_event(STATE, body.get("option_id", ""))
     elif kind == "defer_cabinet_event":
         ok, m = engine.action_defer_cabinet_event(STATE); msgs = [m]
-    elif kind == "hire_scout_chief":
-        ok, m = engine.action_hire_scout_chief(STATE, body.get("name", "")); msgs = [m]
     elif kind == "hire_scout_member":
         ok, m = engine.action_hire_scout_member(STATE, body.get("member_id", "")); msgs = [m]
     elif kind == "fire_scout_member":
@@ -452,8 +456,6 @@ def api_action():
         ok, m = engine.action_buy_player(STATE, int(body.get("market_id", 0))); msgs = [m]
     elif kind == "respond_offer":
         ok, m = engine.action_respond_offer(STATE, int(body.get("offer_id", 0)), bool(body.get("accept", False))); msgs = [m]
-    elif kind == "renegotiate_salary":
-        ok, m = engine.action_renegotiate_salary(STATE, int(body.get("player_id", 0))); msgs = [m]
     elif kind == "toggle_player_flag":
         ok, m = engine.action_toggle_player_flag(STATE, int(body.get("player_id", 0)), body.get("flag", "")); msgs = [m]
     elif kind == "terminate_unilateral":
@@ -464,8 +466,6 @@ def api_action():
         ok, m = engine.action_confirm_friendly_termination(STATE, bool(body.get("confirm", False))); msgs = [m]
     elif kind == "hire_medical_chief":
         ok, m = engine.action_hire_medical_chief(STATE, body.get("name", "")); msgs = [m]
-    elif kind == "hire_coach":
-        ok, m = engine.action_hire_coach(STATE, body.get("name", "")); msgs = [m]
     elif kind == "start_coach_negotiation":
         ok, m = engine.action_start_coach_negotiation(STATE, body.get("name", "")); msgs = [m]
     elif kind == "counter_coach_negotiation":
@@ -505,8 +505,6 @@ def api_action():
         ok, m = engine.action_cbf_ally_position(STATE); msgs = [m]
     elif kind == "answer_press_conference":
         ok, m = engine.action_answer_press_conference(STATE, body.get("answers"), bool(body.get("delegated", False))); msgs = [m]
-    elif kind == "skip_press_conference":
-        ok, m = engine.action_skip_press_conference(STATE); msgs = [m]
     elif kind == "start_signing_press_conference":
         ok, m = engine.action_start_signing_press_conference(STATE, int(body.get("player_id", 0))); msgs = [m]
     elif kind == "update_matchday_prefs":

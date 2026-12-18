@@ -237,6 +237,36 @@ const FIN_TOOLTIPS = {
     body: "Índice multiplicativo Cobb-Douglas que cruza Confiança Geral (C) e Relevância Nacional (R).",
     impact: "Define tanto o valor ofertado nos contratos (V_base × (RC/100)^1,15) quanto o volume esperado de propostas no ciclo.",
   },
+  cd: {
+    title: "Conselho Deliberativo (CD — 260 assentos)",
+    body: "Parlamento do São Paulo FC responsável por aprovar o Orçamento Anual, contas do exercício, reformas estatutárias e processos de destituição.",
+    impact: "Apoio abaixo de 45% gera risco de travamento de pautas e abertura de processo de impeachment.",
+  },
+  age: {
+    title: "Assembleia Geral Extraordinária (AGE)",
+    body: "Votação direta dos sócios aptos para ratificar reformas do Estatuto Social já aprovadas no Conselho Deliberativo.",
+    impact: "Etapa obrigatória para que mudanças estatutárias entrem efetivamente em vigor.",
+  },
+  k_scout: {
+    title: "Capacidade de Scout (K)",
+    body: "Índice efetivo do departamento de análise (0–100) combinando qualidade da equipe, sinergia interna e aderência ao Modelo de Jogo do clube.",
+    impact: "Reduz a margem de erro nos relatórios de jogadores e amplia o alcance na descoberta de talentos raros.",
+  },
+  ovr: {
+    title: "Overall (OVR)",
+    body: "Avaliação técnica atual estimada do atleta (0–99).",
+    impact: "No mercado, o valor exibido pode ter margem de erro conforme a Capacidade de Scout (K).",
+  },
+  pot: {
+    title: "Potencial (POT)",
+    body: "Teto estimado de evolução técnica do atleta ao longo da carreira.",
+    impact: "Jovens de Cotia com alto potencial e prontidão elevada exigem minutos para evitar assédio externo.",
+  },
+  dm: {
+    title: "Departamento Médico (DM — REFFIS Plus)",
+    body: "Estrutura responsável pela prevenção de lesões musculares e recuperação física dos atletas.",
+    impact: "O nível do CT e o Chefe do DM reduzem a taxa de lesões e o tempo fora de campo.",
+  },
 };
 
 function tip(label, key, showIcon = false) {
@@ -353,6 +383,11 @@ function fmtDateFM(iso) {
   return `${d} ${MONTHS_PT[Number(m) - 1]} ${y}`;
 }
 function fmtM(v) { return `R$ ${Number(v).toFixed(1).replace(".", ",")} mi`; }
+function fmtSalary(k) {
+  const n = Number(k) || 0;
+  if (n >= 1000) return `R$ ${(n / 1000).toFixed(2).replace(".", ",")} mi`;
+  return `R$ ${Math.round(n)}k`;
+}
 function fmtSignedM(v) {
   const n = Number(v || 0);
   return `${n >= 0 ? "+" : "-"}R$ ${Math.abs(n).toFixed(1).replace(".", ",")} mi`;
@@ -1108,7 +1143,7 @@ function renderRenewalPanel(p) {
   }
   const yrs = Number(pv.years_default || 2);
   return `<div class="fm-panel" style="margin-bottom:10px">
-    <div class="fm-panel-hdr"><span class="fm-panel-title">Negociação de Renovação (${pv.months_left} meses restantes)</span><span class="muted">Mercado: R$ ${pv.market_salary}k/mês</span></div>
+    <div class="fm-panel-hdr"><span class="fm-panel-title">Negociação de Renovação (${pv.months_left} meses restantes)</span><span class="muted">Mercado: ${fmtSalary(pv.market_salary)}/mês</span></div>
     <div class="fm-panel-body">
       <div class="muted" style="font-size:11.5px;margin-bottom:8px">${esc(pv.note)}${tenure ? `<br>${tenure}` : ""}</div>
       <div class="flex-row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">
@@ -1119,7 +1154,7 @@ function renderRenewalPanel(p) {
         <button class="fm-btn primary sm" onclick="submitRenewal(${p.id})">Propor Renovação</button>
       </div>
       <div class="muted mt10" style="font-size:11.5px">
-        Salário atual R$ ${pv.current_salary}k • Mínimo aceito R$ ${pv.min_accept_salary}k${pv.can_reduce_veteran ? " (veterano 33+: aceita redução moderada)" : " (jogadores &lt; 33 não aceitam redução)"} •
+        Salário atual ${fmtSalary(pv.current_salary)} • Mínimo aceito ${fmtSalary(pv.min_accept_salary)}${pv.can_reduce_veteran ? " (veterano 33+: aceita redução moderada)" : " (jogadores &lt; 33 não aceitam redução)"} •
         Luvas estimadas <b>${fmtM(pv.luvas_mi)}</b> + comissão do agente <b>${fmtM(pv.comm_mi)}</b>.
       </div>
     </div>
@@ -1160,7 +1195,7 @@ function openPlayerModal(playerId) {
             ${p.transfer_listed ? `<span class="tag-pill warn">Lista Transf.</span>` : ""}
             ${p.loan_listed ? `<span class="tag-pill blue">Empréstimo</span>` : ""}
           </div>
-          <div class="muted">${p.age} anos • Contrato até ${p.contract_end} • Salário R$ ${p.salary}k/mês • Valor est. ${fmtM(p.value)}</div>
+          <div class="muted">${p.age} anos • Contrato até ${p.contract_end} • Salário ${fmtSalary(p.salary)}/mês • Valor est. ${fmtM(p.value)}</div>
         </div>
       </div>
       <button class="icon-close" onclick="closeModal('modal-player')">✕</button>
@@ -1245,7 +1280,7 @@ function openCoachNegModal() {
       <div class="dm-kpi-box"><span>Multa Téc. Atual</span><b>${fmtM(neg.current_coach_multa)}</b></div>
       <div class="dm-kpi-box"><span>Rescisão Clube</span><b>${fmtM(neg.club_release_clause)}</b></div>
       <div class="dm-kpi-box"><span>Total à Vista</span><b class="neg-val">${fmtM(neg.total_upfront_cost)}</b></div>
-      <div class="dm-kpi-box"><span>Salário Pedido</span><b>R$ ${(neg.salary_asked * 1000).toFixed(0)}k</b></div>
+      <div class="dm-kpi-box"><span>Salário Pedido</span><b>${fmtSalary(neg.salary_asked * 1000)}</b></div>
     </div>
 
     <div class="fm-panel" style="margin-bottom:10px">
@@ -1271,7 +1306,7 @@ function openCoachNegModal() {
 
     <div class="modal-actions">
       <button class="fm-btn" onclick="sendAction('cancel_coach_negotiation',{})">Encerrar Conversas</button>
-      <button class="fm-btn primary" onclick="sendAction('finalize_coach_negotiation',{})">Assinar Contrato (R$ ${(neg.salary_asked * 1000).toFixed(0)}k/mês • ${neg.years_asked}a)</button>
+      <button class="fm-btn primary" onclick="sendAction('finalize_coach_negotiation',{})">Assinar Contrato (${fmtSalary(neg.salary_asked * 1000)}/mês • ${neg.years_asked}a)</button>
     </div>
   `;
   modal.classList.add("show");
@@ -1394,36 +1429,19 @@ async function sendAction(kind, extra = {}) {
 }
 
 function openNewGame() { openPreMandateHub("new"); }
-function closeNewGame() { document.getElementById("modal-new").classList.remove("show"); }
-async function startNewGame() {
-  const res = await api("/api/new_game", {
-    president: document.getElementById("in-pres").value,
-    vice: document.getElementById("in-vice").value,
-    club_game_model: document.getElementById("in-game-model")?.value || "pressao_alta",
-  });
-  closeNewGame();
-  if (res.data) {
-    DATA = res.data;
-    CAL_MONTH = Number(DATA.state.date.split("-")[1]);
-    COMP_YEAR = "current";
-    FIN_YEAR = "current";
-    SELECTED_COUNCILOR_ID = null;
-    LAST_CABINET_SHOWN_ID = null;
-    CABINET_SELECTED_OPT_ID = null;
-    INBOX_SELECTED_ID = null;
-    INBOX_VISITED_FOR_UNREAD = false;
-    LAST_AUTOSAVE_YM = DATA.state.date.slice(0, 7);
-    closeCabinetModal();
-    closeModal("modal-club");
-    closeModal("modal-match");
-    closeModal("modal-player");
-    closeModal("modal-vote");
-    closeModal("modal-coach-neg");
-    syncLocalBudgetDraft(true);
-    await saveCurrentToIDB(`Início — ${DATA.state.president} (2027)`, false);
+function resetUiStateAndModals() {
+  if (typeof stopVoteAnimation === "function") stopVoteAnimation();
+  if (typeof closeGoalReplayModal === "function") closeGoalReplayModal();
+  if (typeof finishCamarote === "function" && document.getElementById("modal-matchday")?.classList.contains("show")) {
+    finishCamarote(false);
   }
-  showToast(res.messages);
-  goScreen("home");
+  document.querySelectorAll(".modal-backdrop.show").forEach(el => el.classList.remove("show"));
+  LAST_PRESS_SHOWN_ID = null;
+  ACTIVE_PLAYER_MODAL_ID = null;
+  INBOX_VISITED_FOR_UNREAD = false;
+  INBOX_SELECTED_ID = null;
+  LAST_CABINET_SHOWN_ID = null;
+  CABINET_SELECTED_OPT_ID = null;
 }
 
 function syncLocalBudgetDraft(force = false) {
@@ -1450,13 +1468,19 @@ function renderAll() {
   document.querySelectorAll("#sb-nav .sb-item").forEach(b => b.classList.toggle("active", b.dataset.screen === SCREEN));
   const badge = document.getElementById("sb-inbox-badge");
   const inboxUnread = Number(c.unread_visible_messages ?? c.unread_messages ?? 0);
-  const badgeVal = inboxUnread > 0 ? inboxUnread : c.inbox_count;
-  if (badgeVal > 0) { badge.style.display = "inline-block"; badge.textContent = badgeVal; }
+  if (inboxUnread > 0) { badge.style.display = "inline-block"; badge.textContent = inboxUnread; }
   else { badge.style.display = "none"; }
 
-  document.getElementById("sb-cash").textContent = fmtM(s.finance.cash);
-  document.getElementById("sb-cd").textContent = `${c.cd_approval}%`;
-  document.getElementById("sb-gov").textContent = `${s.metrics.governanca}/100`;
+  const sbGov = document.getElementById("sb-gov");
+  if (sbGov) sbGov.textContent = `${s.metrics.governanca}/100`;
+  const sbTor = document.getElementById("sb-torcida");
+  if (sbTor) sbTor.textContent = `${s.metrics.torcida ?? (c.torcida_view && c.torcida_view.score) ?? 56}/100`;
+  const sbMor = document.getElementById("sb-moral");
+  if (sbMor) {
+    const sq = s.football?.squad || [];
+    const avgMor = sq.length ? Math.round(sq.reduce((a, p) => a + Number(p.morale || 70), 0) / sq.length) : 70;
+    sbMor.textContent = `${avgMor}%`;
+  }
 
   // Atualiza escudo customizado + avatar do Presidente na topbar
   const crestEl = document.getElementById("tb-club-crest");
@@ -1506,7 +1530,7 @@ function renderAll() {
     <div class="tb-pill ${cashTone}">Caixa <b>${fmtM(s.finance.cash)}</b></div>
     <div class="tb-pill ${ilcTone}" data-tip-key="ilc">ILC <b>${c.ilc.ilc.toFixed(2).replace(".", ",")}</b></div>
     <div class="tb-pill ${c.total_debt > 950 ? "bad" : "warn"}" data-tip-key="servico_divida">Dívida <b>${fmtM(c.total_debt)}</b></div>
-    <div class="tb-pill ${cdTone}">CD <b>${c.cd_approval}%</b></div>
+    <div class="tb-pill ${cdTone}" data-tip-key="cd">CD <b>${c.cd_approval}%</b></div>
   `;
 
   const validTabs = meta.tabs.map(t => t[0]);
@@ -1659,11 +1683,23 @@ function getActiveHomeSlots() {
   return (Array.isArray(saved) && saved.length === 7) ? saved.slice() : def.slice();
 }
 
-function onHomeSlotChange(slotIndex, newWidgetId) {
-  const slots = getActiveHomeSlots();
+async function onHomeSlotChange(slotIndex, newWidgetId) {
+  const prevSlots = getActiveHomeSlots();
+  const slots = prevSlots.slice();
   slots[slotIndex] = newWidgetId;
   if (DATA?.state?.ui_prefs) DATA.state.ui_prefs.home_slots = slots;
-  sendAction("update_home_slots", { slots });
+  try {
+    const res = await api("/api/action", { kind: "update_home_slots", slots });
+    if (res && res.ok && res.data) DATA = res.data;
+    else {
+      if (DATA?.state?.ui_prefs) DATA.state.ui_prefs.home_slots = prevSlots;
+      if (res && res.messages?.length) showToast(res.messages, true);
+    }
+  } catch (e) {
+    if (DATA?.state?.ui_prefs) DATA.state.ui_prefs.home_slots = prevSlots;
+    showToast(["Não foi possível salvar a troca de painel."], true);
+  }
+  renderAll();
 }
 
 function renderSlotSelect(slotIdx, currentId) {
@@ -1702,10 +1738,13 @@ function renderHomeWidget(widgetId, slotIdx) {
       </div>` : "";
     const leftSideHtml = nxt ? (nxt.home ? spfcSideHtml : oppSideHtml) : "";
     const rightSideHtml = nxt ? (nxt.home ? oppSideHtml : spfcSideHtml) : "";
+    const iv = mm.pre_game_intervals || null;
     const leftProb = probs ? (nxt.home ? probs.win : probs.loss) : 0;
     const rightProb = probs ? (nxt.home ? probs.loss : probs.win) : 0;
-    const leftXg = probs ? (nxt.home ? probs.xg_sp : probs.xg_opp) : 0;
-    const rightXg = probs ? (nxt.home ? probs.xg_opp : probs.xg_sp) : 0;
+    const leftBand = iv ? (nxt.home ? iv.win_band : iv.loss_band) : null;
+    const rightBand = iv ? (nxt.home ? iv.loss_band : iv.win_band) : null;
+    const drawBand = iv ? iv.draw_band : null;
+    const fmtBand = b => b ? `${Number(b[0]).toFixed(0)}–${Number(b[1]).toFixed(0)}%` : "—";
     const leftTeamLbl = nxt ? getClubDisplayName(nxt.home ? "São Paulo" : nxt.opp) : "";
     const rightTeamLbl = nxt ? getClubDisplayName(nxt.home ? nxt.opp : "São Paulo") : "";
 
@@ -1729,11 +1768,11 @@ function renderHomeWidget(widgetId, slotIdx) {
         ` : `<div style="padding:28px 0;color:#ccc">Calendário esportivo concluído nesta temporada.</div>`}
       </div>
       ${probs ? `
-        <div class="prob-bar-wrap">
+        <div class="prob-bar-wrap" style="cursor:pointer" title="Clique para ver o detalhamento de probabilidades com margem de erro" onclick="openProbsModal()">
           <div class="prob-labels num">
-            <span style="color:${nxt.home ? "var(--green)" : "#ff8a90"}"><b>${esc(leftTeamLbl)} ${leftProb}%</b> (λ ${leftXg})</span>
-            <span style="color:var(--amber)">Empate ${probs.draw}%</span>
-            <span style="color:${nxt.home ? "#ff8a90" : "var(--green)"}"><b>${esc(rightTeamLbl)} ${rightProb}%</b> (λ ${rightXg})</span>
+            <span style="color:${nxt.home ? "var(--green)" : "#ff8a90"}"><b>${esc(leftTeamLbl)} ${fmtBand(leftBand)}</b></span>
+            <span style="color:var(--amber)">Empate ${fmtBand(drawBand)}</span>
+            <span style="color:${nxt.home ? "#ff8a90" : "var(--green)"}"><b>${esc(rightTeamLbl)} ${fmtBand(rightBand)}</b></span>
           </div>
           <div class="prob-track">
             <div class="${nxt.home ? "prob-w" : "prob-l"}" style="width:${leftProb}%"></div>
@@ -1758,9 +1797,11 @@ function renderHomeWidget(widgetId, slotIdx) {
           const lbl = h.home
             ? `<b class="spfc-inline">${clubLink("São Paulo")}</b> × ${clubLink(at)}`
             : `${clubLink(ht)} × <b class="spfc-inline">${clubLink("São Paulo")}</b>`;
+          const cKey = String(h.comp_key || h.comp || "").toLowerCase();
+          const cTag = cKey.includes("paulist") ? "PAU" : cKey.includes("brasil") ? "BRA" : cKey.includes("copa") ? "CDB" : (cKey.includes("lib") || cKey.includes("sul") || cKey.includes("cont")) ? "CON" : (h.home ? "M" : "V");
           return `<div class="fx-row">
             <span class="muted">${h.date.slice(8)}/${h.date.slice(5, 7)}</span>
-            <span class="muted">${h.home ? "M" : "V"}</span>
+            <span class="tag-pill" style="cursor:pointer;font-size:9.5px;padding:1px 4px" onclick="goScreen('competicoes','${compSubFromName(h.comp || cTag)}')">${cTag}</span>
             <span>${lbl}</span>
             <span><i class="fx-dot ${h.res}"></i> ${matchLink(h.match_id, h.score)}</span>
           </div>`;
@@ -1781,10 +1822,11 @@ function renderHomeWidget(widgetId, slotIdx) {
   }
 
   if (widgetId === "dm_brief") {
+    const unreadVis = Number(c.unread_visible_messages ?? c.unread_messages ?? 0);
     return `<div class="fm-panel">
       <div class="fm-panel-hdr">
         <span class="fm-panel-title">Boletim &amp; Gabinete</span>
-        <div class="slot-hdr-right">${sel}<button class="fm-btn sm" onclick="goScreen('inbox')">Inbox (${c.inbox_count})</button></div>
+        <div class="slot-hdr-right">${sel}<button class="fm-btn sm" onclick="goScreen('inbox')">Inbox (${unreadVis})</button></div>
       </div>
       <div class="fm-panel-body">
         <div class="stat-row" style="cursor:pointer" onclick="goScreen('elenco','dm')">
@@ -1795,9 +1837,9 @@ function renderHomeWidget(widgetId, slotIdx) {
           <div class="stat-ico ${c.ilc.tone === "bad" || s.finance.transfer_ban || !s.finance.cnd_valid ? "r" : c.ilc.tone === "warn" ? "a" : "g"}">${c.ilc.ilc.toFixed(2).replace(".", ",")}</div>
           <div><b>Liquidez (ILC) &amp; Riscos</b><div class="muted">${s.finance.transfer_ban ? "TRANSFER BAN FIFA ATIVO!" : !s.finance.cnd_valid ? "SEM CND — Cotia sem Lei de Incentivo!" : `Rating ${c.credit_rating.grade} • Juros ${fmtM(c.monthly_interest)}/mês`}</div></div>
         </div>
-        <div class="stat-row" style="cursor:pointer" onclick="goScreen('mercado','scout')">
-          <div class="stat-ico ${c.unread_visible_messages > 0 ? "a" : "b"}">${c.unread_visible_messages ?? c.unread_messages}</div>
-          <div><b>Mensagens &amp; Scout (K ${c.scout_capacity})</b><div class="muted">${(c.unread_visible_messages ?? c.unread_messages) > 0 ? `${c.unread_visible_messages ?? c.unread_messages} não lida(s) na Inbox.` : `Scout: ${fb.scout.report.length} alvos + ${(fb.scout.opportunities || []).length} oport.`}</div></div>
+        <div class="stat-row" style="cursor:pointer" onclick="goScreen('${unreadVis > 0 ? "inbox" : "mercado"}','${unreadVis > 0 ? "mensagens" : "scout"}')">
+          <div class="stat-ico ${unreadVis > 0 ? "a" : "b"}">${unreadVis > 0 ? unreadVis : c.scout_capacity}</div>
+          <div><b>${unreadVis > 0 ? `Caixa de Entrada (${unreadVis})` : `Scout (K ${c.scout_capacity})`}</b><div class="muted">${unreadVis > 0 ? `${unreadVis} não lida(s) • Clique para abrir a Inbox.` : `${fb.scout.report.length} alvos + ${(fb.scout.opportunities || []).length} oportunidades.`}</div></div>
         </div>
       </div>
     </div>`;
@@ -1852,7 +1894,7 @@ function renderHomeWidget(widgetId, slotIdx) {
     return `<div class="fm-panel">
       <div class="fm-panel-hdr">
         <span class="fm-panel-title">Estatísticas</span>
-        <div class="slot-hdr-right">${sel}<button class="fm-btn sm" onclick="goScreen('tecnico','plano')">Modelo</button></div>
+        <div class="slot-hdr-right">${sel}<button class="fm-btn sm" onclick="goScreen('tecnico','plano')">Tática</button></div>
       </div>
       <div class="fm-panel-body">
         <div class="stat-row" style="cursor:pointer" onclick="goScreen('elenco','artilharia')" title="Ver Artilharia e Replays 2D dos gols"><div class="stat-ico g">${ts.goals_for}</div><div><b>Gols Marcados</b><div class="muted">${ts.matches_played} jogos • Ver Artilharia &amp; Replays</div></div></div>
@@ -2464,7 +2506,6 @@ function viewInbox(sub) {
     <div class="fm-panel inbox-read-col">
       <div class="fm-panel-hdr">
         <span class="fm-panel-title">Leitura &amp; Despacho Presidencial</span>
-        <button class="fm-btn sm" onclick="setSubTab('feed')">Abrir Rede Social (@SaoPauloFC) →</button>
       </div>
       <div class="inbox-read-body thin-scroll">${detailHtml}</div>
     </div>
@@ -2765,6 +2806,30 @@ function viewConselho(sub) {
 // ==========================================================================
 // 5. PODERES & DIRETORIA (INTEGRADA COM EXECUTIVOS ATIVOS, CA E CONSELHEIROS)
 // ==========================================================================
+function renderMessageCards(msgs) {
+  if (!Array.isArray(msgs) || !msgs.length) {
+    return `<div class="muted" style="padding:8px 0">Nenhuma comunicação recente registrada neste órgão.</div>`;
+  }
+  return `<div style="display:flex;flex-direction:column;gap:8px">${msgs.map(m => {
+    const tone = m.status === "pendente" && !m.read ? "warn" : "blue";
+    const snippet = String(m.body || "").replace(/<[^>]+>/g, "").trim();
+    return `<div class="budget-row" style="margin:0">
+      <div class="between" style="gap:8px;flex-wrap:wrap">
+        <div>
+          <span class="tag-pill ${tone}">${esc(m.category || "Gabinete")}</span>
+          <b style="margin-left:6px">${esc(m.subject || m.title || "Despacho")}</b>
+        </div>
+        <span class="muted" style="font-size:11px">${fmtDateBR(m.date)}</span>
+      </div>
+      <div class="muted" style="font-size:11.5px;margin-top:4px">${esc(m.sender_name || m.sender || "Órgão Interno")}${m.sender_role ? ` • ${esc(m.sender_role)}` : ""}</div>
+      <div style="font-size:12px;margin-top:5px;color:#d6cfd5">${esc(snippet.slice(0, 220))}${snippet.length > 220 ? "…" : ""}</div>
+      <div class="mt10" style="text-align:right">
+        <button class="fm-btn sm" onclick="INBOX_SELECTED_ID=${Number(m.id) || 0};goScreen('inbox','mensagens')">Abrir na Caixa de Entrada →</button>
+      </div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
 function viewPoderes(sub) {
   const s = DATA.state, c = DATA.computed, pol = s.politics;
   const roles = DATA.catalog.exec_roles;
@@ -2969,14 +3034,18 @@ function viewEstatuto(sub) {
         const missing = (r.requires || []).filter(req => req === "estudo_saf" ? !st.estudo_saf_concluido : !st.reformas_aprovadas.includes(req));
         return `<div class="fm-panel">
           <div class="fm-panel-hdr"><span class="fm-panel-title">${esc(r.artigo)}</span>
-            ${done ? `<span class="tag-pill good">EM VIGOR</span>` : `<span class="tag-pill ${r.quorum_cd === "qualificado_75" ? "warn" : "blue"}">${r.quorum_cd === "qualificado_75" ? "75% CD + AGE" : "Maioria Abs. + AGE"}</span>`}
+            ${done ? `<span class="tag-pill good">EM VIGOR</span>` : `<span class="tag-pill ${r.quorum_cd === "qualificado_75" ? "warn" : "blue"}">${r.quorum_cd === "qualificado_75" ? `<span data-tip-key="cd">75% CD</span> + <span data-tip-key="age">AGE</span>` : `<span data-tip-key="cd">Maioria Abs.</span> + <span data-tip-key="age">AGE</span>`}</span>`}
           </div>
           <div class="fm-panel-body">
             <h3 style="font-size:14.5px;margin-bottom:6px">${esc(r.title)}</h3>
             <p style="font-size:12.5px;color:#d6cfd5">${esc(r.summary)}</p>
             <p class="muted mt10"><b>Impacto:</b> ${esc(r.effects_desc)}</p>
             <div class="mt10">
-              ${done ? "" : missing.length ? `<span class="tag-pill warn">Requer: ${missing.join(", ")}</span>`
+              ${done ? "" : missing.length ? `<span class="tag-pill warn">Requer: ${missing.map(req => {
+                if (req === "estudo_saf") return "Estudo Técnico SAF";
+                const refObj = (DATA.catalog.reforms || []).find(x => x.id === req);
+                return refObj ? refObj.title : req.replace(/_/g, " ");
+              }).map(esc).join(", ")}</span>`
                 : `<button class="fm-btn primary sm" ${pr ? "disabled" : ""} onclick="sendAction('propose_reform',{reform_id:'${r.id}'})">Protocolar Reforma</button>`}
             </div>
           </div>
@@ -3799,7 +3868,7 @@ function viewFinancas(sub) {
     </div>
     <div class="fm-panel-body tight scroll-box">
       <table class="fm-table">
-        <thead><tr><th>Exercício</th><th>Receita Total</th><th>Resultado DRE</th><th>Fluxo Caixa</th><th>Caixa 31/12</th><th>Dívida Líquida</th><th>Δ Dív. Líq. YoY</th><th>ILC</th><th>Folha Anual</th><th>RC</th></tr></thead>
+        <thead><tr><th>Exercício</th><th>Receita Total</th><th>Resultado DRE</th><th>Fluxo Caixa</th><th>Caixa 31/12</th><th>Dívida Líquida</th><th>Δ Dív. Líq. YoY</th><th data-tip-key="ilc">ILC</th><th>Folha Anual</th><th data-tip-key="rc">RC</th></tr></thead>
         <tbody>
           ${yoyRows.map((row, idx) => {
             const k = row.k || {};
@@ -4239,7 +4308,7 @@ function viewFinancas(sub) {
     ${hist.length ? `<div class="fm-panel mt12">
       <div class="fm-panel-hdr"><span class="fm-panel-title">Histórico Mensal — DRE × Fluxo de Caixa (FC<sub>t</sub>) × ILC</span></div>
       <div class="fm-panel-body tight"><table class="fm-table">
-        <thead><tr><th>Mês</th><th>DRE Rec.</th><th>DRE Desp.</th><th>Res. DRE</th><th>Caixa Entr.</th><th>Caixa Saíd.</th><th>Fluxo FC<sub>t</sub></th><th>Caixa Fim</th><th>Dívida</th><th>ILC</th></tr></thead>
+        <thead><tr><th>Mês</th><th>DRE Rec.</th><th>DRE Desp.</th><th>Res. DRE</th><th>Caixa Entr.</th><th>Caixa Saíd.</th><th>Fluxo FC<sub>t</sub></th><th>Caixa Fim</th><th>Dívida</th><th data-tip-key="ilc">ILC</th></tr></thead>
         <tbody>${hist.map(h => `<tr>
           <td><b>${esc(h.month)}</b></td><td class="num">${fmtM(h.dre_rev)}</td><td class="num">${fmtM(h.dre_exp)}</td>
           <td class="num ${h.dre_net >= 0 ? "pos-val" : "neg-val"}"><b>${fmtSignedM(h.dre_net)}</b></td>
@@ -4383,7 +4452,7 @@ function viewInfraestrutura(sub) {
       )}
       ${renderAssetCard(
         aCot, "cotia",
-        `<div><span class="muted">Bônus K_cotia</span><br><b class="num">${(eff.cotia_k_bonus || 0) >= 0 ? "+" : ""}${eff.cotia_k_bonus || 0}</b></div>
+        `<div><span class="muted" data-tip-key="k_scout">Bônus Captação (K)</span><br><b class="num">${(eff.cotia_k_bonus || 0) >= 0 ? "+" : ""}${eff.cotia_k_bonus || 0}</b></div>
          <div><span class="muted">Vel. Prontidão</span><br><b class="num">${(eff.cotia_readiness_bonus || 0) >= 0 ? "+" : ""}${eff.cotia_readiness_bonus || 0}/mês</b></div>
          <div><span class="muted">Custo Contábil</span><br><b class="pos-val">R$ 0 (DRE)</b></div>
          <div><span class="muted">Lei Incentivo</span><br><b class="${s.finance.cnd_valid ? "pos-val" : "neg-val"}">${s.finance.cnd_valid ? "Ativa" : "Bloq."}</b></div>`,
@@ -4461,7 +4530,7 @@ function viewElenco(sub) {
 
         <div class="fm-panel">
           <div class="fm-panel-hdr"><span class="fm-panel-title">Atletas em Tratamento &amp; Monitoramento Físico</span></div>
-          <div class="fm-panel-body tight scroll-box">
+          <div class="fm-panel-body tight scroll-box thin-scroll">
             <table class="fm-table">
               <thead><tr><th>Atleta</th><th>Pos</th><th>Físico</th><th>Status DM</th></tr></thead>
               <tbody>
@@ -4500,8 +4569,8 @@ function viewElenco(sub) {
     const archLbls = (window.PITCH_CONSTANTS_V91 && window.PITCH_CONSTANTS_V91.ARCHETYPE_LABELS) || {};
     return `<div class="fm-panel">
       <div class="fm-panel-hdr">
-        <span class="fm-panel-title">Artilharia &amp; Gols da Temporada — Replays 2D (60Hz)</span>
-        <span class="muted">${(c.season_goal_replays || []).length} gol(s) salvos via GoalReplaySeed</span>
+        <span class="fm-panel-title">Artilharia &amp; Gols da Temporada</span>
+        <span class="muted">${(c.season_goal_replays || []).length} gol(s) com Replay 2D disponível</span>
       </div>
       <div class="fm-panel-body tight thin-scroll" style="max-height:70vh;overflow-y:auto">
         <table class="fm-table">
@@ -4543,14 +4612,14 @@ function viewElenco(sub) {
         <div class="fm-panel-hdr"><span class="fm-panel-title">Contratos a Vencer & Renovações (${exp.length})</span><span class="muted">Contratos terminam em 31/12 do último ano</span></div>
         <div class="fm-panel-body tight scroll-box">
           ${exp.length ? `<table class="fm-table">
-            <thead><tr><th>Atleta</th><th>Pos</th><th>Idade</th><th>OVR / POT</th><th>Salário</th><th>Pedido p/ renovar</th><th>Meses</th><th>Situação</th><th>Ação</th></tr></thead>
+            <thead><tr><th>Atleta</th><th>Pos</th><th>Idade</th><th><span data-tip-key="ovr">OVR</span> / <span data-tip-key="pot">POT</span></th><th>Salário</th><th>Pedido p/ renovar</th><th>Meses</th><th>Situação</th><th>Ação</th></tr></thead>
             <tbody>${exp.map(x => `<tr>
               <td><b class="fm-link" onclick="openPlayerModal(${x.id})">${esc(x.name)}</b> ${x.is_trusted ? `<span class="tag-pill good" title="Homem de confiança do técnico">★ Confiança</span>` : ""}</td>
               <td><span class="tag-pill">${x.pos}</span></td>
               <td class="num">${x.age}</td>
               <td class="num"><b>${x.ovr}</b> / <span class="muted">${x.pot}</span></td>
-              <td class="num">R$ ${x.salary}k</td>
-              <td class="num">R$ ${x.asked_salary}k${x.can_reduce_veteran ? ` <span class="tag-pill blue">redução veterano</span>` : ""}</td>
+              <td class="num">${fmtSalary(x.salary)}</td>
+              <td class="num">${fmtSalary(x.asked_salary)}${x.can_reduce_veteran ? ` <span class="tag-pill blue">redução veterano</span>` : ""}</td>
               <td class="num" style="color:${x.months_left <= 6 ? "#ff8a90" : "inherit"}"><b>${x.months_left}</b></td>
               <td>${x.pre_contract_club ? `<span class="tag-pill bad">Pré-contrato: ${esc(x.pre_contract_club)} (Saída gratuita acordada)</span>` : x.months_left <= 6 ? `<span class="tag-pill warn">Risco ≤ 6m</span>` : `<span class="tag-pill blue">Negociável</span>`}</td>
               <td>${x.pre_contract_club ? `<span class="muted">Bloqueado</span>` : `<button class="fm-btn sm primary" onclick="openPlayerModal(${x.id})">Negociar Renovação</button>`}</td>
@@ -4569,7 +4638,7 @@ function viewElenco(sub) {
     </div>
     <div class="fm-panel-body tight scroll-box">
       <table class="fm-table">
-        <thead><tr><th>Atleta</th><th>Pos</th><th>Idade</th><th>OVR / POT</th><th>Físico</th><th>Moral</th><th>Situação</th><th>Intangível</th><th>Salário</th><th>Contrato</th><th>G/A</th><th>Gestão</th></tr></thead>
+        <thead><tr><th>Atleta</th><th>Pos</th><th>Idade</th><th><span data-tip-key="ovr">OVR</span> / <span data-tip-key="pot">POT</span></th><th>Físico</th><th>Moral</th><th>Situação</th><th>Intangível</th><th>Salário</th><th>Contrato</th><th>G/A</th><th>Gestão</th></tr></thead>
         <tbody>
           ${list.map(p => {
             const bv = Number(p.book_value || 0);
@@ -4591,7 +4660,7 @@ function viewElenco(sub) {
               <td class="num">${p.morale}%</td>
               <td>${flags.join(" ")}</td>
               <td>${intCell}</td>
-              <td class="num">R$ ${p.salary}k</td>
+              <td class="num">${fmtSalary(p.salary)}</td>
               <td class="num">${p.contract_end}</td>
               <td class="num">${p.goals}/${p.assists}</td>
               <td><button class="fm-btn sm primary" onclick="openPlayerModal(${p.id})">Gerir</button></td>
@@ -4638,12 +4707,12 @@ function viewTecnico(sub) {
       </div>
 
       <div class="fm-panel" style="margin-bottom:12px">
-        <div class="fm-panel-hdr"><span class="fm-panel-title">Relações Políticas na CBF (Ações Consequentes)</span><span class="tag-pill blue">Mandato CBF: ${esc((pol.voted_slate && pol.voted_slate.name) || pol.mandate_slate || "Situação")}</span></div>
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Relações Políticas na CBF (Ações Consequentes)</span><span class="tag-pill blue">Mandato CBF: ${esc((pol.voted_slate && pol.voted_slate.name) || ({ situacao: "Situação", oposicao: "Oposição", liga_moderna: "Liga Moderna", neutro: "Neutro" }[pol.mandate_slate] || "Situação"))}</span></div>
         <div class="fm-panel-body fm-grid-3">
           <div class="budget-row" style="margin:0">
-            <b>1. Pressão Formal sobre Arbitragem</b>
-            <div class="muted mt10">Consome <b>1 Ação Política</b>. Se houver erro recente contra o SPFC, afasta o árbitro e reduz erros nas próximas 4 rodadas; sem erro real, gera multa (R$ 0,15 mi) e desgaste.</div>
-            <div class="mt10"><button class="fm-btn primary sm" onclick="sendAction('cbf_pressure',{})">Exercer Pressão Formal (-1 Ação)</button></div>
+            <b>1. Pressão Institucional na Comissão</b>
+            <div class="muted mt10">Reunião de bastidor na CBF (-1 Ação Política, carência 30d). Reduz o risco de erros nas próximas <b>4 rodadas CBF</b>; sem erro recente, gera -3 Relação CBF.</div>
+            <div class="mt10"><button class="fm-btn primary sm" ${pol.pressure_cooldown_days > 0 ? "disabled" : ""} onclick="sendAction('cbf_pressure',{})">${pol.pressure_cooldown_days > 0 ? `Carência (${pol.pressure_cooldown_days}d)` : "Exercer Pressão (-1 Ação)"}</button></div>
           </div>
           <div class="budget-row" style="margin:0">
             <b>2. Indicar Aliado para Comissão CBF</b>
@@ -4678,7 +4747,7 @@ function viewTecnico(sub) {
                   <td>${h.complained ? `<span class="tag-pill blue">Protocolado</span>` : `
                     <div class="flex-row">
                       <button class="fm-btn sm ${h.error_against_spfc ? "primary" : ""}" onclick="sendAction('complain_referee',{match_ref_id:'${escAttr(h.id)}',request_veto:false})">Reclamar</button>
-                      <button class="fm-btn sm" onclick="sendAction('complain_referee',{match_ref_id:'${escAttr(h.id)}',request_veto:true})">Pedir Veto</button>
+                      <button class="fm-btn sm" title="Consome 1 Ação Política semanal" onclick="sendAction('complain_referee',{match_ref_id:'${escAttr(h.id)}',request_veto:true})">Pedir Veto (-1 Ação)</button>
                     </div>
                   `}</td>
                 </tr>
@@ -4737,13 +4806,13 @@ function viewTecnico(sub) {
           </div>
         </div>
         <div class="fm-panel-body between">
-          <div class="muted">${coach.is_interim ? "O clube está sob comando interino. Você pode negociar um novo técnico abaixo sem multa de saída." : `Contrato até ${coach.contract_end} • Salário R$ ${(coach.salary * 1000).toFixed(0)}k/mês • Demitir aciona o Técnico Interino imediatamente.`}</div>
+          <div class="muted">${coach.is_interim ? "O clube está sob comando interino. Você pode negociar um novo técnico abaixo sem multa de saída." : `Contrato até ${coach.contract_end} • Salário ${fmtSalary(coach.salary * 1000)}/mês • Demitir aciona o Técnico Interino imediatamente.`}</div>
           ${pendArr ? `<span class="tag-pill good">Chegada Agendada: ${esc(pendArr.coach.name)} em ${pendArr.days_left} dia(s)</span>` : ""}
         </div>
       </div>
       ${neg ? `<div class="fm-urgent-banner" style="padding:10px 14px;border-left-color:#22c55e">
         <div class="between">
-          <div><div class="tag" style="color:#86efac">Negociação Contratual em Aberto</div><b>${esc(neg.coach_name)}</b> — Salário pedido: R$ ${(neg.salary_asked * 1000).toFixed(0)}k/mês</div>
+          <div><div class="tag" style="color:#86efac">Negociação Contratual em Aberto</div><b>${esc(neg.coach_name)}</b> — Salário pedido: ${fmtSalary(neg.salary_asked * 1000)}/mês</div>
           <button class="fm-btn primary sm" onclick="openCoachNegModal()">Retomar Negociação →</button>
         </div>
       </div>` : ""}
@@ -4771,7 +4840,7 @@ function viewTecnico(sub) {
                     <span class="tag-pill">${esc(DATA.catalog.styles[cm.preferred_style]?.label || cm.preferred_style)}</span>
                     <span class="tag-pill ${pTone}">${pTag}</span>
                     <span class="tag-pill">Rep. ${rep}</span>
-                    <span class="tag-pill">Sal. est. R$ ${(cm.salary * 1000).toFixed(0)}k</span>
+                    <span class="tag-pill">Sal. est. ${fmtSalary(cm.salary * 1000)}</span>
                     ${emp ? `<span class="tag-pill bad">Multa ${fmtM(cm.release_clause || 0)}</span>` : ""}
                   </div>
                   <div class="muted" style="font-size:11.5px;margin-top:6px">${esc(cm.bio)}</div>
@@ -4821,7 +4890,7 @@ function viewTecnico(sub) {
             <div>
               <div class="factor-row"><span>Gramado MorumBIS</span><b>${fb.pitch_condition || 88}%</b></div>
               <div class="factor-row"><span>Saúde Financeira Rival</span><b>${opM.financial_health}/100</b></div>
-              <div class="factor-row"><span>Clima da Torcida SPFC</span><b>${esc((c.torcida_view && c.torcida_view.home_factor_desc) || "Equilibrado")}</b></div>
+              <div class="factor-row"><span>Clima da Torcida SPFC</span><b>${esc((c.torcida_view && c.torcida_view.home_factor_label) || "Equilibrado")}</b></div>
             </div>
           </div>
         </div>
@@ -5301,9 +5370,9 @@ function viewMercado(sub) {
     return `
       <div class="fm-grid-4" style="margin-bottom:12px">
         <div class="fm-panel"><div class="fm-panel-body">
-          <div class="muted">Capacidade Efetiva (K_scout)</div>
+          <div class="muted" data-tip-key="k_scout">Capacidade de Scout (K)</div>
           <div class="kpi-big num">${met.k_scout}/100</div>
-          <div class="muted">Erro de relatório: <b>±${met.estimation_error_pts ?? 5} OVR</b> • Cauda Longa ativa</div>
+          <div class="muted">Precisão de relatório: <b>±${met.estimation_error_pts ?? 5} <span data-tip-key="ovr">OVR</span></b></div>
         </div></div>
         <div class="fm-panel"><div class="fm-panel-body">
           <div class="muted">Sinergia da Equipe (Horizonte 3–4 anos)</div>
@@ -5317,7 +5386,7 @@ function viewMercado(sub) {
         </div></div>
         <div class="fm-panel"><div class="fm-panel-body">
           <div class="muted">Chance Talento Geracional (98–99)</div>
-          <div class="kpi-big num" style="font-size:${(met.tail_prob_98_pct > 0 && met.tail_prob_98_pct < 0.0001) ? "17px" : "22px"}">${(met.tail_prob_98_pct > 0 && met.tail_prob_98_pct < 0.0001) ? "&lt; 0,0001% (&gt; 0)" : Number(met.tail_prob_98_pct || 0).toFixed(4).replace(".", ",") + "%"}</div>
+          <div class="kpi-big num" style="font-size:17px">${(met.tail_prob_98_pct || 0) < 0.05 ? "Raridade extrema (&lt;0,05%)" : Number(met.tail_prob_98_pct).toFixed(2).replace(".", ",") + "%"}</div>
           <div class="muted">Staff R$ ${((met.staff_payroll_m || 0) * 1000).toFixed(0)}k + Obs. R$ ${(curObs * 1000).toFixed(0)}k/mês</div>
         </div></div>
       </div>
@@ -5411,7 +5480,7 @@ function viewMercado(sub) {
       : "";
     return `
     <tr>
-      <td><b>${esc(m.name)}</b> ${m.generational_gem ? `<span class="gem-pill">★ Joia Cauda Longa</span>` : ""}${compBadge}</td>
+      <td><b>${esc(m.name)}</b> ${m.generational_gem ? `<span class="gem-pill">★ Talento Raro</span>` : ""}${compBadge}</td>
       <td class="muted">${m.club === "Livre no mercado" ? `<span class="tag-pill good">Livre</span>` : esc(m.club)}</td>
       <td><span class="tag-pill">${m.pos}</span></td>
       <td class="num">${m.age}</td>
@@ -5419,7 +5488,7 @@ function viewMercado(sub) {
       <td class="num"><span class="tag-pill ${m.fit_score >= 82 ? "good" : m.fit_score >= 70 ? "blue" : "warn"}">${m.fit_score}%</span></td>
       <td class="muted">${esc(isOpp ? (m.opportunity_reason || m.characteristic) : m.characteristic)}</td>
       <td class="num">${costHtml}</td>
-      <td class="num">R$ ${m.salary}k</td>
+      <td class="num">${fmtSalary(m.salary)}</td>
       <td><button class="fm-btn primary sm" ${ban ? "disabled title='Transfer Ban FIFA ativo'" : ""} onclick="sendAction('buy_player',{market_id:${m.id}})">${ban ? "Bloqueado" : "Contratar"}</button></td>
     </tr>`;
   }).join("");
@@ -5447,12 +5516,12 @@ function viewMercado(sub) {
       </div>
       <div class="fm-panel">
         <div class="fm-panel-hdr">
-          <span class="fm-panel-title">Capacidade Efetiva K_scout &amp; Verba</span>
+          <span class="fm-panel-title" data-tip-key="k_scout">Capacidade de Scout (K) &amp; Verba</span>
           <button class="fm-btn sm" onclick="setSubTab('equipe')">Gerir Equipe &amp; 4 Pilares</button>
         </div>
         <div class="fm-panel-body">
           <div class="between">
-            <div><div class="muted">K_scout (Sinergia ${Number(met.synergy_score).toFixed(0)}% • Alinh. ${Number(met.alignment_score).toFixed(0)}% • Erro ±${met.estimation_error_pts ?? 5} OVR)</div><div class="kpi-big num">${met.k_scout}/100</div><div class="muted">${met.staff_count}/${met.max_slots} especialistas • Modelo: <b>${esc(gameModels[(sc.club_plan || {}).game_model || s.club_game_model] || "Pressão Alta")}</b></div></div>
+            <div><div class="muted" data-tip-key="k_scout">Índice K (Sinergia ${Number(met.synergy_score).toFixed(0)}% • Alinh. ${Number(met.alignment_score).toFixed(0)}% • Erro ±${met.estimation_error_pts ?? 5} OVR)</div><div class="kpi-big num">${met.k_scout}/100</div><div class="muted">${met.staff_count}/${met.max_slots} especialistas • Modelo: <b>${esc(gameModels[(sc.club_plan || {}).game_model || s.club_game_model] || "Pressão Alta")}</b></div></div>
             <div style="text-align:right"><div class="muted">Saldo no Teto Contratações</div><div class="kpi-big num">${fmtM(avail)}</div><div class="muted">Entrada 40% + Luvas + Intermediação (7–9%)</div></div>
           </div>
           <div class="fm-bar" style="height:8px;margin-top:8px"><i class="${met.k_scout >= 72 ? "good" : met.k_scout >= 55 ? "blue" : "warn"}" style="width:${met.k_scout}%"></i></div>
@@ -5466,7 +5535,7 @@ function viewMercado(sub) {
       </div>
       <div class="fm-panel-body tight scroll-box">
         <table class="fm-table">
-          <thead><tr><th>Jogador</th><th>Clube</th><th>Pos</th><th>Idade</th><th>OVR Est.</th><th>Aderência</th><th>Perfil Pedido</th><th>Valor / Luvas</th><th>Salário</th><th></th></tr></thead>
+          <thead><tr><th>Jogador</th><th>Clube</th><th>Pos</th><th>Idade</th><th><span data-tip-key="ovr">OVR</span> Est.</th><th>Aderência</th><th>Perfil Pedido</th><th>Valor / Luvas</th><th>Salário</th><th></th></tr></thead>
           <tbody>${renderMarketRows(sc.report, false)}</tbody>
         </table>
       </div>
@@ -5479,7 +5548,7 @@ function viewMercado(sub) {
       </div>
       <div class="fm-panel-body tight">
         ${opps.length ? `<table class="fm-table">
-          <thead><tr><th>Jogador</th><th>Origem</th><th>Pos</th><th>Idade</th><th>OVR Est.</th><th>Encaixe</th><th>Motivo da Oportunidade</th><th>Valor / Luvas</th><th>Salário</th><th></th></tr></thead>
+          <thead><tr><th>Jogador</th><th>Origem</th><th>Pos</th><th>Idade</th><th><span data-tip-key="ovr">OVR</span> Est.</th><th>Encaixe</th><th>Motivo da Oportunidade</th><th>Valor / Luvas</th><th>Salário</th><th></th></tr></thead>
           <tbody>${renderMarketRows(opps, true)}</tbody>
         </table>` : `<div style="padding:12px" class="muted">Nenhuma oportunidade listada neste mês.</div>`}
       </div>
@@ -5506,7 +5575,7 @@ function viewCotia() {
       <div class="fm-panel"><div class="fm-panel-body"><div class="between"><span class="muted">Orçamento + CFA Cotia</span><span class="tag-pill ${cndOk ? "good" : "bad"}">${cndOk ? "CND OK" : "SEM CND"}</span></div><div class="kpi-big num">${fmtM(cotiaBudget)}/ano</div><div class="muted">CFA Nv.${cfaAsset.level}/5 (Tech ${Math.round(cfaAsset.tech_level)}) • Bônus K ${infraEff.cotia_k_bonus >= 0 ? "+" : ""}${infraEff.cotia_k_bonus || 0}</div></div></div>
       <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Diretor Executivo de Base</div><div style="font-size:16px;font-weight:800;margin-top:4px">${baseExec ? esc(baseExec.name) : "Cargo Vago"}</div><div class="muted">${baseExec ? `Nível ${baseExec.skill}` : "Contrate em Poderes & Diretoria"}</div></div></div>
       <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Treinador &amp; Confiança na Base</div><div style="font-size:16px;font-weight:800;margin-top:4px">${esc(fb.coach.name)}</div><div class="muted">Base: ${fb.coach.youth_trust || 70}/100 • Relação: ${fb.coach.confidence ?? 72}/100</div></div></div>
-      <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Promovidos no Mandato</div><div class="kpi-big num">${(fb.cotia_promoted_log || []).length}</div><div class="muted">Cauda longa ativa (sem teto de potencial)</div></div></div>
+      <div class="fm-panel"><div class="fm-panel-body"><div class="muted">Promovidos no Mandato</div><div class="kpi-big num">${(fb.cotia_promoted_log || []).length}</div><div class="muted">Captação sem teto fixo de potencial</div></div></div>
     </div>
 
     <div class="fm-panel" style="margin-bottom:12px">
@@ -5543,7 +5612,7 @@ function viewCotia() {
         </div>
         <div class="fm-panel-body tight">
           <table class="fm-table">
-            <thead><tr><th>Jovem</th><th>Pos</th><th>Idade</th><th>OVR / POT</th><th>Contrato</th><th>Satisfação / Assédio</th><th>Prontidão</th><th></th></tr></thead>
+            <thead><tr><th>Jovem</th><th>Pos</th><th>Idade</th><th><span data-tip-key="ovr">OVR</span> / <span data-tip-key="pot">POT</span></th><th>Contrato</th><th>Satisfação / Assédio</th><th>Prontidão</th><th></th></tr></thead>
             <tbody>
               ${(fb.cotia_academy || []).slice().sort((a, b) => b.readiness - a.readiness).map(y => {
                 const sat = y.satisfaction ?? 78;
@@ -5723,16 +5792,23 @@ function openCompRulesModal(compKey) {
   const f = fmts[compKey];
   if (!f) return;
   const body = document.getElementById("rules-modal-body");
+  const roundsTxt = f.rounds_first_phase ? `${f.rounds_first_phase} rodadas (1ª fase)` : "Mata-mata eliminatório";
+  const tbTxt = Array.isArray(f.tiebreakers) ? f.tiebreakers.join(", ") : String(f.tiebreakers || "—");
+  const zonesHtml = Array.isArray(f.zones) && f.zones.length
+    ? `<ul style="margin:4px 0 0 18px;padding:0;font-size:12px;color:#d6cfd5">${f.zones.map(z => `<li style="margin-bottom:3px">${esc(z)}</li>`).join("")}</ul>`
+    : `<span class="muted">—</span>`;
   body.innerHTML = `
     <div class="between" style="margin-bottom:10px">
-      <div><h3 style="margin:0">${esc(f.name)}</h3><div class="muted">${esc(f.teams)} clubes • ${esc(f.rounds)}</div></div>
+      <div><h3 style="margin:0">${esc(f.title || f.name || compKey)}</h3><div class="muted">${esc(f.organizer || "")}${f.organizer ? " • " : ""}${esc(f.teams)} clubes • ${esc(roundsTxt)}</div></div>
       <button class="fm-btn sm" onclick="document.getElementById('modal-rules').classList.remove('show')">×</button>
     </div>
-    <div class="factor-row"><span>Formato</span><b>${esc(f.format)}</b></div>
-    <div class="factor-row"><span>Critérios de Desempate</span><b>${esc(f.tiebreakers)}</b></div>
-    <div class="factor-row"><span>Acesso / Classificação</span><b style="color:var(--green)">${esc(f.promotion_or_qual)}</b></div>
-    <div class="factor-row"><span>Rebaixamento</span><b style="color:#fca5a5">${esc(f.relegation)}</b></div>
-    <div class="budget-effect mt10"><b>Premiações &amp; Bicho:</b> ${esc(f.prizes)}</div>
+    <div class="budget-effect" style="margin-bottom:8px"><b>Formato:</b> ${esc(f.summary || f.format || "—")}</div>
+    <div class="factor-row"><span>Critérios de Desempate</span><b>${esc(tbTxt)}</b></div>
+    <div style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,0.03);border-radius:6px">
+      <b style="font-size:12px">Zonas de Classificação, Acesso e Rebaixamento</b>
+      ${zonesHtml}
+    </div>
+    <div class="budget-effect mt10"><b>Premiações &amp; Bicho:</b> ${esc(f.prizes_summary || f.prizes || "—")}</div>
     <div class="modal-actions mt10"><button class="fm-btn primary" onclick="document.getElementById('modal-rules').classList.remove('show')">Fechar</button></div>
   `;
   document.getElementById("modal-rules").classList.add("show");

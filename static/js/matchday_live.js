@@ -173,9 +173,10 @@
       <div class="cam-header">
         <div class="between" style="flex-wrap:wrap;gap:10px">
           <div class="muted" style="font-size:11.5px">${escHtml(rep.comp_name)} • Pressão do Jogo: <b>${Math.round((rep.match_pressure || 0.5) * 100)}%</b></div>
-          <div class="flex-row" style="gap:6px;flex-wrap:wrap">
+          <div class="flex-row" style="gap:8px;flex-wrap:wrap;align-items:center">
             <span class="tag-pill ${pTone}">Pulso do Estádio: ${escHtml(pulse)}</span>
             <label class="cam-auto-lbl"><input type="checkbox" ${CAMAROTE.autoReplay ? "checked" : ""} onchange="toggleCamaroteAutoReplay(this.checked)" /> Auto-Replay 2D</label>
+            <button type="button" class="icon-close" title="Fechar Visão de Camarote" onclick="finishCamarote(false)">✕</button>
           </div>
         </div>
         <div class="cam-scoreboard">
@@ -227,8 +228,8 @@
         <div style="display:flex;flex-direction:column;gap:8px">
           <div class="fm-panel">
             <div class="fm-panel-hdr"><span class="fm-panel-title">Notas ao Vivo — Titulares</span><span class="muted" style="font-size:11px">&lt;5.8 alerta • &gt;7.8 destaque</span></div>
-            <div class="fm-panel-body tight thin-scroll" style="max-height:220px;overflow-y:auto">
-              <table class="fm-table">
+            <div class="fm-panel-body tight thin-scroll" style="max-height:330px;overflow-y:auto">
+              <table class="fm-table cam-ratings-table">
                 <tbody>
                   ${ratings.map(r => {
                     const cls = r.rating < 5.8 ? "low" : (r.rating > 7.8 ? "elite" : (r.rating >= 7.0 ? "good" : "avg"));

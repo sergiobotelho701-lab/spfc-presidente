@@ -55,7 +55,29 @@ def _build_fan_comments(state: dict, category: str, text: str, post_kind: str) -
     pool: list[tuple[str, str]] = []  # (sentiment, comment_text)
 
     if post_kind == "match" or category in ("Futebol", "Partida", "Resultado", "Título"):
+        import re as _re
+        outcome: str | None = None
         if any(w in low_txt for w in ("campeão", "título", "taça")):
+            outcome = "title"
+        else:
+            m_sc = _re.search(r"([A-Za-zÀ-ÿ0-9\s\.\-]+?)\s+(\d+)\s*[×xX\-]\s*(\d+)\s+([A-Za-zÀ-ÿ0-9\s\.\-]+)", text or "")
+            if m_sc:
+                left_t = m_sc.group(1).strip().lower()
+                g_l, g_r = int(m_sc.group(2)), int(m_sc.group(3))
+                right_t = m_sc.group(4).strip().lower()
+                if "são paulo" in left_t or "sao paulo" in left_t:
+                    outcome = "win" if g_l > g_r else ("loss" if g_l < g_r else "draw")
+                elif "são paulo" in right_t or "sao paulo" in right_t:
+                    outcome = "win" if g_r > g_l else ("loss" if g_r < g_l else "draw")
+            if outcome is None:
+                if any(w in low_txt for w in ("vitória", "venceu", "bateu", "triunfo", "goleou")):
+                    outcome = "win"
+                elif any(w in low_txt for w in ("derrota", "perdeu", "eliminado", "caiu", "tropeço")):
+                    outcome = "loss"
+                else:
+                    outcome = "draw"
+
+        if outcome == "title":
             pool.extend([
                 ("pos", f"É CAMPEÃO!! O MorumBIS vai abaixo hoje! Trabalho gigante do {coach_name}!"),
                 ("pos", "Nunca duvidei dessa camisa! Três cores, uma só paixão!"),
@@ -63,7 +85,7 @@ def _build_fan_comments(state: dict, category: str, text: str, post_kind: str) -
                 ("neu", "Comemora hoje e já planeja a sequência porque o calendário não perdoa!"),
                 ("pos", "Esse elenco merecia demais levantar essa taça!"),
             ])
-        elif any(w in low_txt for w in ("vitória", "venceu", "bateu", "triunfo", "goleou")):
+        elif outcome == "win":
             pool.extend([
                 ("pos", f"Boa vitória! O time de {coach_name} tá começando a encaixar de verdade."),
                 ("pos", "Três pontos gigantes, a torcida empurrou do início ao fim!"),
@@ -71,7 +93,7 @@ def _build_fan_comments(state: dict, category: str, text: str, post_kind: str) -
                 ("pos", "Quando a bola gira com intensidade ninguém segura o Tricolor no MorumBIS!"),
                 ("neg" if mood == "furiosa" else "neu", "Venceu, mas não dá pra esquecer os problemas fora de campo."),
             ])
-        elif any(w in low_txt for w in ("derrota", "perdeu", "eliminado", "caiu", "tropeço")):
+        elif outcome == "loss":
             pool.extend([
                 ("neg", f"Inadmissível jogar desse jeito! {coach_name} precisa dar uma resposta imediata!"),
                 ("neg", f"Acorda, {pres_name}! A torcida não aguenta mais ver o time apático assim."),
@@ -82,7 +104,7 @@ def _build_fan_comments(state: dict, category: str, text: str, post_kind: str) -
         else:
             pool.extend([
                 ("neu", "Empate com sabor amargo, dava pra ter matado o jogo antes."),
-                ("neu", f"Ponto fora/em jogo duro conta, mas {coach_name} precisa ajustar a finalização."),
+                ("neu", f"Ponto em jogo duro conta, mas {coach_name} precisa ajustar a finalização."),
                 ("pos" if mood == "empolgada" else "neg", "O time competiu, agora é buscar a vitória na próxima rodada."),
                 ("neu", "Arbitragem também picotou o jogo inteiro, difícil manter ritmo assim."),
             ])

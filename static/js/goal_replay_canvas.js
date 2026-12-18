@@ -23,6 +23,10 @@
     onClose: null,
   };
 
+  function escHtml(s) {
+    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
   }
@@ -227,11 +231,12 @@
     let targetCamW = P.PITCH_W + 7.5;
 
     if (REPLAY_PLAYER.camMode === "zoom") {
-      targetCamW = 54;
+      targetCamW = 58;
       targetCamX = clamp(fr.bx + 9.0, targetCamW * 0.5 - 2.0, P.PITCH_W + 4.5 - targetCamW * 0.5);
       const viewH = targetCamW / aspect;
-      targetCamY = clamp(fr.by * 0.65 + P.GOAL_CENTER_Y * 0.35, viewH * 0.5 - 2.0, P.PITCH_H + 2.0 - viewH * 0.5);
-      if (viewH > P.PITCH_H + 4) targetCamY = P.PITCH_H / 2;
+      const minCy = viewH * 0.5 - 3.5;
+      const maxCy = P.PITCH_H + 3.5 - viewH * 0.5;
+      targetCamY = minCy > maxCy ? P.PITCH_H / 2 : clamp(fr.by * 0.68 + P.GOAL_CENTER_Y * 0.32, minCy, maxCy);
     }
 
     REPLAY_PLAYER.camX += (targetCamX - REPLAY_PLAYER.camX) * 0.14;
@@ -470,8 +475,8 @@
     body.innerHTML = `
       <div class="modal-hdr" style="padding-bottom:8px;margin-bottom:8px">
         <div>
-          <div class="muted" style="font-size:11.5px">${m.homeTeam} × ${m.awayTeam} • <b>${m.scoreAfter}</b> • ${minStr} • ${m.archetypeLabel}</div>
-          <h3 style="margin:2px 0 0;font-size:18px">⚽ GOL — ${m.scorerName} <span class="muted" style="font-size:13px;font-weight:500">${m.assisterName ? `• Passe: ${m.assisterName}` : ""} (${m.scoringTeamName})</span></h3>
+          <div class="muted" style="font-size:11.5px">${escHtml(m.homeTeam)} × ${escHtml(m.awayTeam)} • <b>${escHtml(m.scoreAfter)}</b> • ${escHtml(minStr)} • ${escHtml(m.archetypeLabel)}</div>
+          <h3 style="margin:2px 0 0;font-size:18px">⚽ GOL — ${escHtml(m.scorerName)} <span class="muted" style="font-size:13px;font-weight:500">${m.assisterName ? `• Passe: ${escHtml(m.assisterName)}` : ""} (${escHtml(m.scoringTeamName)})</span></h3>
         </div>
         <button class="icon-close" onclick="closeGoalReplayModal()">✕</button>
       </div>
