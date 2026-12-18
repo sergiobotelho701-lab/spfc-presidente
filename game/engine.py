@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from . import (
     data, statute, football, finance, politics, events, commercial,
     messages, cabinet_events, infrastructure, refereeing, scout_system,
-    coaches, competitions_pyramid, social_feed,
+    coaches, competitions_pyramid, social_feed, torcida, competition_formats,
 )
 
 
@@ -34,7 +34,7 @@ DEFAULT_HOME_SLOTS = [
 
 
 def ensure_v8_compat(state: dict) -> dict:
-    """Garante compatibilidade total com saves v5–v8.0 ao migrar para v8.1."""
+    """Garante compatibilidade total com saves v5–v8.1 ao migrar para v8.2."""
     state["schema_version"] = 8
     cab = state.setdefault("cabinet", cabinet_events.create_initial_cabinet_state())
     cab.setdefault("pending_queue", [])
@@ -45,6 +45,7 @@ def ensure_v8_compat(state: dict) -> dict:
     state.setdefault("communication_flags", {})
     state.setdefault("recent_msg_signatures", [])
     state.setdefault("msg_template_cooldowns", {})
+    state.setdefault("press_conference", None)
 
     ui_prefs = state.setdefault("ui_prefs", {})
     slots = ui_prefs.get("home_slots")
@@ -52,6 +53,7 @@ def ensure_v8_compat(state: dict) -> dict:
         ui_prefs["home_slots"] = list(DEFAULT_HOME_SLOTS)
     ui_prefs.setdefault("inbox_muted", [])
     social_feed.ensure_social_feed(state)
+    torcida.ensure_torcida_v82(state)
 
     # Garante perfis nos executivos contratados e candidatos
     exec_prof_map = {e["name"]: e.get("perfil", "tecnico") for e in ([data.EXEC_PENDING] + data.EXEC_INITIAL + data.EXEC_CANDIDATES)}
@@ -85,9 +87,11 @@ def ensure_v8_compat(state: dict) -> dict:
     fb.setdefault("pitch_condition", 88)
     fb.setdefault("youth_directive", "autonomia")
     fb.setdefault("medical", football.create_initial_medical())
-    fb.setdefault("refereeing", refereeing.create_initial_refereeing())
+    refereeing.ensure_refereeing_v82(state)
     fb.setdefault("coach_market", coaches.create_initial_coach_market())
     fb.setdefault("coach_negotiation", None)
+    fb.setdefault("pending_coach_arrival", None)
+    fb.setdefault("last_signed_players", [])
     fb.setdefault("friendly_termination", None)
     fb.setdefault("match_reports", [])
     fb.setdefault("next_match_id", len(fb.get("match_reports", [])) + 1)
@@ -468,6 +472,14 @@ def advance_next(state: dict) -> dict:
         for tm in football.tick_transfer_offers_daily(state):
             log_msgs.append(tm)
             add_news(state, "Mercado", tm)
+        for arr_m in coaches.tick_coach_arrival_daily(state, days=1):
+            log_msgs.append(arr_m)
+            add_news(state, "Treinador", arr_m)
+            stop = True
+        refereeing.tick_cbf_politics(state, days=1)
+        torc_d = torcida.ensure_torcida_v82(state)
+        if torc_d.get("demand_cooldown_days", 0) > 0:
+            torc_d["demand_cooldown_days"] = max(0, int(torc_d["demand_cooldown_days"]) - 1)
         cab_ticks = cabinet_events.tick_cabinet_daily(state)
         if cab_ticks:
             log_msgs.extend(cab_ticks)
@@ -540,6 +552,25 @@ def advance_next(state: dict) -> dict:
             for cnote in coaches.update_coach_market_monthly(state):
                 log_msgs.append(cnote)
                 add_news(state, "Mercado", cnote)
+            coaches.maybe_trigger_spontaneous_application(state)
+
+            # P1: Alerta de elenco curto (< 22 atletas)
+            sq_cnt = len(state["football"].get("squad", []))
+            if sq_cnt < 22:
+                al_sq = f"Elenco curto ({sq_cnt} atletas): avalie promover jovens de Cotia ou buscar reforços no Mercado."
+                log_msgs.append(al_sq)
+                add_news(state, "Alerta", al_sq)
+                coaches._push_inbox_alert(
+                    state,
+                    f"Alerta de Elenco Curto ({sq_cnt} atletas disponíveis)",
+                    (
+                        f"O plantel profissional conta com apenas {sq_cnt} jogadores (abaixo do mínimo recomendado de 22). "
+                        f"Em caso de lesões ou suspensões em sequência, o time pode sofrer queda física.\n\n"
+                        f"Recomendação: promova destaques da Base de Cotia ou contrate oportunidades no Mercado/Scout."
+                    ),
+                    "Gerência de Futebol",
+                    "Alerta de Elenco",
+                )
 
             # v8.0 — Sinergia/Aderência (evolução lenta 3–4 anos), pilares do técnico e ciclo de contratos
             scout_system.advance_scout_synergy_monthly(state)
@@ -1326,6 +1357,11 @@ def action_buy_player(state: dict, player_id: int) -> tuple[bool, str]:
         "pre_contract_club": None, "pre_contract_date": None,
     }
     fb["squad"].append(new_p)
+    fb.setdefault("last_signed_players", []).insert(0, {
+        "id": new_p["id"], "name": new_p["name"], "pos": new_p["pos"],
+        "ovr": new_p["ovr"], "date": state["date"], "press_done": False,
+    })
+    fb["last_signed_players"] = fb["last_signed_players"][:5]
     repl_msg = coaches.fulfill_replacement_on_signing(state, new_p)
     if repl_msg:
         add_news(state, "Treinador", repl_msg)
@@ -1819,6 +1855,85 @@ def action_restore_default_home_slots(state: dict) -> tuple[bool, str]:
     prefs["home_slots"] = list(DEFAULT_HOME_SLOTS)
     save_game(state)
     return True, "Widgets da tela inicial restaurados para o padrão."
+
+
+# ---------------- Ações v8.2: Torcida, CBF Política, Demissão de Técnico e Coletivas ----------------
+def action_dismiss_coach(state: dict) -> tuple[bool, str]:
+    ok, msg = coaches.dismiss_current_coach(state)
+    if ok:
+        add_news(state, "Treinador", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_respond_fan_demand(state: dict, mode: str) -> tuple[bool, str]:
+    ok, msg = torcida.respond_fan_leader_demand(state, mode)
+    if ok:
+        add_news(state, "Torcida", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_set_ticket_policy(state: dict, policy: str) -> tuple[bool, str]:
+    ok, msg = torcida.set_ticket_policy(state, policy)
+    if ok:
+        add_news(state, "Torcida", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_cbf_pressure(state: dict, match_ref_id: str | None = None, request_veto: bool = True) -> tuple[bool, str]:
+    ok, msg = refereeing.file_cbf_pressure(state, match_ref_id=match_ref_id, request_veto=request_veto)
+    if ok:
+        add_news(state, "Arbitragem/CBF", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_cbf_vote_election(state: dict, slate_id: str) -> tuple[bool, str]:
+    ok, msg = refereeing.vote_cbf_election(state, slate_id)
+    if ok:
+        add_news(state, "Política CBF", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_cbf_ally_position(state: dict) -> tuple[bool, str]:
+    ok, msg = refereeing.request_cbf_ally_position(state)
+    if ok:
+        add_news(state, "Política CBF", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_answer_press_conference(state: dict, answers: list[str] | None = None, delegated: bool = False) -> tuple[bool, str]:
+    ok, msg = coaches.answer_press_conference(state, answers=answers, delegated=delegated)
+    if ok:
+        add_news(state, "Imprensa", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_skip_press_conference(state: dict) -> tuple[bool, str]:
+    ok, msg = coaches.skip_press_conference(state)
+    if ok:
+        add_news(state, "Imprensa", msg)
+        save_game(state)
+    return ok, msg
+
+
+def action_start_signing_press_conference(state: dict, player_id: int) -> tuple[bool, str]:
+    fb = state["football"]
+    rec = next((x for x in fb.get("last_signed_players", []) if int(x.get("id", 0)) == int(player_id)), None)
+    if not rec:
+        return False, "Reforço recente não encontrado para coletiva."
+    if rec.get("press_done"):
+        return False, f"A coletiva de apresentação de {rec['name']} já foi realizada."
+    rec["press_done"] = True
+    state["press_conference"] = coaches.create_press_conference(state, "player_signing", rec)
+    save_game(state)
+    return True, f"Coletiva de apresentação de {rec['name']} iniciada."
+
 
 
 

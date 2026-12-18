@@ -2,8 +2,8 @@
 
 from flask import Flask, jsonify, render_template, request
 from game import (
-    coaches, commercial, competition_prizes, data, engine, events, finance, football,
-    infrastructure, politics, refereeing, scout_system, statute,
+    coaches, commercial, competition_formats, competition_prizes, data, engine, events, finance, football,
+    infrastructure, politics, refereeing, scout_system, statute, torcida,
 )
 
 app = Flask(__name__)
@@ -225,6 +225,8 @@ def _build_view_payload(state: dict) -> dict:
             "renewal_previews": renewal_previews,
             "expiring_contracts": football.get_expiring_contracts_list(state, max_months=12),
             "sporting_targets_preview": sporting_targets_preview,
+            "torcida_view": torcida.build_torcida_view_data(state),
+            "cbf_politics": refereeing.ensure_refereeing_v82(state).get("cbf_politics", {}),
         },
         "catalog": {
             "reforms": statute.REFORMS,
@@ -244,6 +246,8 @@ def _build_view_payload(state: dict) -> dict:
             "evaluation_criteria": scout_system.EVALUATION_CRITERIA,
             "observation_budget_tiers": scout_system.OBSERVATION_BUDGET_TIERS,
             "sporting_target_options": competition_prizes.SPORTING_TARGET_OPTIONS,
+            "competition_formats": competition_formats.COMPETITION_FORMATS,
+            "ticket_policies": torcida.TICKET_POLICIES,
             "default_home_slots": engine.DEFAULT_HOME_SLOTS,
             "all_club_names": sorted(["São Paulo"] + list(fb.get("clubs", {}).keys())),
             "all_comp_names": [
@@ -456,6 +460,24 @@ def api_action():
         ok, m = engine.action_renew_cotia_contract(STATE, int(body.get("youth_id", 0))); msgs = [m]
     elif kind == "finance_op":
         ok, m = engine.action_finance_operation(STATE, body.get("op", "")); msgs = [m]
+    elif kind == "dismiss_coach":
+        ok, m = engine.action_dismiss_coach(STATE); msgs = [m]
+    elif kind == "respond_fan_demand":
+        ok, m = engine.action_respond_fan_demand(STATE, body.get("mode", "dialogar")); msgs = [m]
+    elif kind == "set_ticket_policy":
+        ok, m = engine.action_set_ticket_policy(STATE, body.get("policy", "padrao")); msgs = [m]
+    elif kind == "cbf_pressure":
+        ok, m = engine.action_cbf_pressure(STATE, body.get("match_ref_id"), bool(body.get("request_veto", True))); msgs = [m]
+    elif kind == "cbf_vote_election":
+        ok, m = engine.action_cbf_vote_election(STATE, body.get("slate_id", "situacao")); msgs = [m]
+    elif kind == "cbf_ally_position":
+        ok, m = engine.action_cbf_ally_position(STATE); msgs = [m]
+    elif kind == "answer_press_conference":
+        ok, m = engine.action_answer_press_conference(STATE, body.get("answers"), bool(body.get("delegated", False))); msgs = [m]
+    elif kind == "skip_press_conference":
+        ok, m = engine.action_skip_press_conference(STATE); msgs = [m]
+    elif kind == "start_signing_press_conference":
+        ok, m = engine.action_start_signing_press_conference(STATE, int(body.get("player_id", 0))); msgs = [m]
 
     return jsonify({"ok": ok, "messages": msgs, "vote_result": vote_res, "data": _build_view_payload(STATE)})
 

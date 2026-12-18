@@ -14,7 +14,7 @@ from copy import deepcopy
 from datetime import date, timedelta
 from . import (
     data, finance, infrastructure, refereeing, scout_system,
-    coaches, competitions_pyramid, competition_prizes,
+    coaches, competitions_pyramid, competition_prizes, torcida,
 )
 
 
@@ -2441,11 +2441,12 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
     coach_conf_shift = (coach_sat - 70) * 0.10
     if coach_sat < 35:
         coach_conf_shift += (coach_sat - 65) * 0.12  # tensão visível com a diretoria corrói a sintonia tática
+    interim_pen = -3.5 if coach.get("is_interim") else 0.0
     exec_fut = next((e for e in state["politics"]["executives"] if e["role"] == "futebol"), None)
     exec_skill = exec_fut["skill"] if exec_fut else 52
     t_sp = _clamp(
         0.68 * coach["tatica"] + 0.18 * coach["motivacao"] + 0.14 * exec_skill
-        + matchup * 3.0 + routine_bonus + coach_conf_shift + infra_eff["ct_tactical_bonus"],
+        + matchup * 3.0 + routine_bonus + coach_conf_shift + interim_pen + infra_eff["ct_tactical_bonus"],
         0.0, 100.0,
     )
 
@@ -2470,33 +2471,38 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
 
     home = fixture["home"] if fixture else True
     alt_stadium = home and state.get("commercial", {}).get("next_home_alt_stadium", 0) > 0
-    home_adv_sp = (1.2 if alt_stadium else 3.0) if home else -3.0
+    torc_home_mod, torc_home_desc = torcida.compute_home_factor_mod(state)
+    if home:
+        base_h = 1.2 if alt_stadium else 3.0
+        home_adv_sp = round(_clamp(base_h + torc_home_mod, -2.5, 4.8), 2)
+    else:
+        home_adv_sp = -3.0
 
     loc_txt = (
         "Arena Alternativa (Show no MorumBIS)"
         if alt_stadium
-        else (f"MorumBIS (Mandante H=+3,0)" if home else f"Visitante em {fixture['opp']} (Mandante H=+3,0)")
+        else (f"MorumBIS • {torc_home_desc}" if home else f"Visitante em {fixture['opp']}")
     )
     factors = [
-        {"label": "Overall Técnico Base (O)", "value": round(sp_m["O"], 2), "detail": "Média técnica do 11 titular (fator dominante)"},
-        {"label": "Treinador & Encaixe Tático (T)", "value": sp_m["mod_t"], "detail": f"Índice T={sp_m['T']:.0f}/100 • {plan['style_label']} vs {plan['opp_style_label']} • CT {infra_eff['ct_tactical_bonus']:+.1f} (máx. ±4,0)"},
-        {"label": "Adequação Posicional (P)", "value": sp_m["mod_p"], "detail": f"Índice P={sp_m['P']:.0f}/100 (máx. ±3,0)"},
-        {"label": "Físico & Dinâmica (F)", "value": sp_m["mod_f"], "detail": f"Índice F={sp_m['F']:.0f}/100 • Fís {avg_fit:.0f}% • Moral {avg_mor:.0f}% (máx. ±3,0)"},
-        {"label": "Penalidade Salarial (Π_fin)", "value": round(-sp_m["pi_fin"], 2), "detail": f"Índice D={sp_m['D']:.2f} • Atraso {state['finance']['salary_delay_months']}m • Bloq. {eff['payroll_shortfall_pct']:.0f}%"},
+        {"label": "Qualidade Técnica", "value": round(sp_m["O"], 2), "detail": "Nível técnico do 11 titular"},
+        {"label": "Treinador e Encaixe Tático", "value": sp_m["mod_t"], "detail": f"{plan['style_label']} vs {plan['opp_style_label']}" + (" • Interino no comando" if coach.get("is_interim") else "")},
+        {"label": "Entendimento Tático", "value": sp_m["mod_p"], "detail": "Adaptação dos atletas às funções em campo"},
+        {"label": "Físico", "value": sp_m["mod_f"], "detail": f"Condição física {avg_fit:.0f}% • Moral {avg_mor:.0f}%"},
+        {"label": "Questões Financeiras", "value": round(-sp_m["pi_fin"], 2), "detail": "Impacto de atrasos salariais e bloqueios no vestiário"},
     ]
     if pre_pen < 0.0:
         factors.append({
-            "label": "Ritmo de Pré-Temporada (Jan/Fev)",
+            "label": "Ritmo de Pré-Temporada",
             "value": pre_pen,
-            "detail": f"Jogo {int(fb.get('season_matches_played', 0)) + 1}/6 da Série A — preparação física ainda abaixo de clubes do interior",
+            "detail": f"Jogo {int(fb.get('season_matches_played', 0)) + 1}/6 — ritmo físico ainda em evolução",
         })
     if plan["days_since_match"] <= 3 and fb.get("last_lineup_ids"):
         factors.append({
-            "label": "Fadiga de Sequência (≤ 3 dias)",
+            "label": "Desgaste de Sequência",
             "value": seq_pen,
-            "detail": f"Intervalo de {plan['days_since_match']}d • {plan['repeated_starters']}/11 repetidos ({plan['rotated_count']} rodados)",
+            "detail": f"Intervalo de {plan['days_since_match']}d • {plan['repeated_starters']}/11 titulares repetidos",
         })
-    factors.append({"label": "Fator Casa (H)", "value": home_adv_sp, "detail": loc_txt})
+    factors.append({"label": "Fator Casa", "value": home_adv_sp, "detail": loc_txt})
 
     probs = None
     opp_m = None
@@ -2511,7 +2517,7 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
             is_minor_match=plan["is_minor_match"],
         )
         if home:
-            lambda_sp, lambda_opp, delta_s = compute_match_lambdas(sp_m["s_eff"], opp_m["s_eff"], home_adv=(1.2 if alt_stadium else 3.0))
+            lambda_sp, lambda_opp, delta_s = compute_match_lambdas(sp_m["s_eff"], opp_m["s_eff"], home_adv=home_adv_sp)
         else:
             lambda_opp, lambda_sp, d_opp = compute_match_lambdas(opp_m["s_eff"], sp_m["s_eff"], home_adv=3.0)
             delta_s = round(-d_opp, 2)
@@ -2527,6 +2533,35 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
             "rho_eff": pr["rho_eff"],
         }
 
+    # Intervalos com margem de erro para o modal "Probabilidades do Próximo Jogo"
+    k_scout = scout_system.effective_k_scout(state) if hasattr(scout_system, "effective_k_scout") else 70.0
+    err_half = int(max(1, min(3, round(4.0 - (k_scout - 55.0) * 0.055))))
+    sp_center = int(round(sp_m["s_eff"]))
+    sp_range = [max(40, sp_center - err_half), min(99, sp_center + err_half)]
+    opp_center = int(round(opp_m["s_eff"])) if opp_m else 70
+    opp_range = [max(40, opp_center - err_half), min(99, opp_center + err_half)]
+
+    def _band(val: float, good: float, ok: float) -> str:
+        return "Favorável" if val >= good else ("Neutro" if val >= ok else "Desfavorável")
+
+    pre_game_intervals = {
+        "spfc_range": sp_range,
+        "opp_range": opp_range,
+        "margin_error": err_half,
+        "analysis_quality": "Alta" if err_half == 1 else ("Moderada" if err_half == 2 else "Básica"),
+        "win_band": [max(3, probs["win"] - err_half * 2), min(95, probs["win"] + err_half * 2)] if probs else [30, 40],
+        "draw_band": [max(5, probs["draw"] - err_half), min(60, probs["draw"] + err_half)] if probs else [25, 32],
+        "loss_band": [max(3, probs["loss"] - err_half * 2), min(95, probs["loss"] + err_half * 2)] if probs else [28, 38],
+        "items": [
+            {"label": "Qualidade Técnica", "range": f"{max(40, int(round(sp_m['O'])) - err_half)}–{min(99, int(round(sp_m['O'])) + err_half)}", "status": _band(sp_m["O"], 74, 68)},
+            {"label": "Treinador e Encaixe Tático", "range": f"{max(30, int(round(t_sp)) - err_half - 1)}–{min(99, int(round(t_sp)) + err_half + 1)}", "status": _band(sp_m["mod_t"], 0.6, -0.5)},
+            {"label": "Entendimento Tático", "range": f"{max(30, int(round(p_sp)) - err_half - 1)}–{min(99, int(round(p_sp)) + err_half + 1)}", "status": _band(sp_m["mod_p"], 0.4, -0.4)},
+            {"label": "Físico", "range": f"{max(30, int(round(f_sp)) - err_half - 1)}–{min(99, int(round(f_sp)) + err_half + 1)}", "status": _band(sp_m["mod_f"], 0.4, -0.4)},
+            {"label": "Questões Financeiras", "range": "Regular" if sp_m["pi_fin"] <= 0.1 else f"Impacto -{sp_m['pi_fin']:.1f}", "status": "Favorável" if sp_m["pi_fin"] <= 0.1 else "Desfavorável"},
+            {"label": "Fator Casa", "range": f"{home_adv_sp:+.1f} ({'Positivo' if home_adv_sp > 0 else 'Negativo'})", "status": "Favorável" if home_adv_sp > 0.5 else ("Neutro" if home_adv_sp >= -0.5 else "Desfavorável")},
+        ],
+    }
+
     net_shift = sp_m["delta_mod"] - sp_m["pi_fin"] + pre_pen + seq_pen
     eff_atk = round(avg_atk + net_shift, 1)
     eff_mid = round(avg_mid + net_shift, 1)
@@ -2541,7 +2576,8 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
         "delta_s": delta_s,
         "home_adv": home_adv_sp,
         "avg_suitability": round(avg_suit, 1), "avg_fitness": round(avg_fit, 1), "avg_morale": round(avg_mor, 1),
-        "factors": factors, "lambda_sp": lambda_sp, "lambda_opp": lambda_opp, "probs": probs,
+        "factors": factors, "pre_game_intervals": pre_game_intervals,
+        "lambda_sp": lambda_sp, "lambda_opp": lambda_opp, "probs": probs,
         "stamina_cost": style_info["stamina"],
     }
 
@@ -2938,19 +2974,22 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
     attendance, ticket_rev, gross_rev, match_cost, alt_used = 0, 0.0, 0.0, 0.0, False
     if home:
         fin = state["finance"]
-        torcida = state["metrics"]["torcida"]
+        torc_obj = torcida.ensure_torcida_v82(state)
+        t_pol = torcida.TICKET_POLICIES.get(torc_obj.get("ticket_policy", "padrao"), torcida.TICKET_POLICIES["padrao"])
+        torcida_val = state["metrics"]["torcida"]
         max_cap = infra_eff["morumbis_capacity"]
         alt_used = state.get("commercial", {}).get("next_home_alt_stadium", 0) > 0
         if alt_used:
             state["commercial"]["next_home_alt_stadium"] -= 1
-        base_att = 26000 + int(torcida * 360) + (12500 if is_derby else 0) + (9500 if fixture.get("knockout") else 0)
+        base_att = 26000 + int(torcida_val * 360) + (12500 if is_derby else 0) + (9500 if fixture.get("knockout") else 0)
         if max_cap > 67000:
             base_att = int(base_att * (max_cap / 66795.0))
         if alt_used:
             base_att = int(base_att * 0.54)
-        attendance = max(14000, min(max_cap, int(base_att * (0.9 + 0.1 * eff["event_rev_mult"])) + random.randint(-3500, 3500)))
+        base_att = int(base_att * t_pol["att_mult"])
+        attendance = max(12000, min(max_cap, int(base_att * (0.9 + 0.1 * eff["event_rev_mult"])) + random.randint(-3500, 3500)))
         fb.setdefault("home_attendances", []).append(attendance)
-        avg_ticket = 88.0 * infra_eff["ticket_price_mult"]
+        avg_ticket = 88.0 * infra_eff["ticket_price_mult"] * t_pol["price_mult"]
         gross_rev = round((attendance * avg_ticket) / 1_000_000.0, 2)
         margin = random.uniform(0.56, 0.64) - (0.08 if alt_used else 0.0)
         ticket_rev = round(gross_rev * margin, 2)
@@ -2993,6 +3032,13 @@ def simulate_spfc_match_core(state: dict, fixture: dict) -> dict:
         coaches.adjust_coach_satisfaction(state, 1, "Boa sequência / vitória em clássico", send_inbox_on_alert=False)
     elif lost and fb.get("consecutive_losses", 0) >= 3 and fb["consecutive_losses"] % 3 == 0:
         coaches.adjust_coach_satisfaction(state, -1, "Sequência de derrotas e cobrança da torcida", send_inbox_on_alert=False)
+
+    # v8.2 — Torcida (últimos 5 jogos, perfis e cobranças de liderança)
+    torcida.update_torcida_after_match(state, "V" if won else ("E" if draw else "D"), is_derby, home)
+    if lost and is_derby:
+        torcida.maybe_trigger_fan_leader_demand(state, "derby_loss")
+    elif lost and fb.get("consecutive_losses", 0) >= 3:
+        torcida.maybe_trigger_fan_leader_demand(state, "streak_loss")
 
     fan_delta = (4 if won else -5 if lost else -1) * (1.5 if is_derby else 1.0)
     if fixture.get("knockout") and lost:
@@ -3383,12 +3429,14 @@ def archive_current_season(state: dict, net_result: float, end_debt: float) -> d
             "promoted": list(sb.get("promoted", [])) if sb else [],
             "relegated": list(sb.get("relegated", [])) if sb else [],
             "table": sort_table(sb["table"]) if sb and sb.get("table") else [],
+            "playoff_bracket": deepcopy(sb.get("playoff_bracket")) if sb else None,
         },
         "serie_c": {
             "champion": sc.get("champion") if sc else None,
             "promoted": list(sc.get("promoted", [])) if sc else [],
             "relegated": list(sc.get("relegated", [])) if sc else [],
             "table": sort_table(sc["table"]) if sc and sc.get("table") else [],
+            "quadrangulars": deepcopy(sc.get("quadrangulars")) if sc else None,
         },
         "serie_d": {
             "champion": sd.get("champion") if sd else None,

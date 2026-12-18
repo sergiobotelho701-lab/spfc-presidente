@@ -149,8 +149,8 @@ def update_coach_market_monthly(state: dict) -> list[str]:
             if club:
                 streak = club.get("streak", 0)
                 cm["project_stability"] = int(max(25, min(95, cm.get("project_stability", 65) + streak * 3 + random.randint(-4, 4))))
-            # Risco de demissão quando estabilidade cai abaixo de 46
-            if cm.get("project_stability", 65) < 46 and random.random() < 0.45:
+            # Risco de demissão quando estabilidade cai abaixo de 50
+            if cm.get("project_stability", 65) < 50 and random.random() < 0.62:
                 old_c = cm["current_club"]
                 cm["current_club"] = None
                 cm["release_clause"] = 0.0
@@ -158,7 +158,7 @@ def update_coach_market_monthly(state: dict) -> list[str]:
                 notes.append(f"Mercado de Técnicos: {cm['name']} foi demitido do {old_c} e está livre sem multa.")
         else:
             # Desempregado pode ser contratado por outro clube brasileiro
-            if sa_clubs and random.random() < 0.14:
+            if sa_clubs and random.random() < 0.24:
                 busy = {x["current_club"] for x in pool if x.get("current_club")}
                 avail = [c for c in sa_clubs if c not in busy and c != "São Paulo"]
                 if avail:
@@ -168,8 +168,8 @@ def update_coach_market_monthly(state: dict) -> list[str]:
                     cm["project_stability"] = random.randint(58, 76)
                     notes.append(f"Mercado de Técnicos: {target_c} anunciou a contratação de {cm['name']}.")
 
-    # 2. Surge ocasionalmente um novo nome emergente (mantém pool entre 13 e 17 técnicos vivos)
-    if len(pool) < 16 and random.random() < 0.25:
+    # 2. Surge ocasionalmente um novo nome emergente (mantém pool entre 14 e 19 técnicos vivos)
+    if len(pool) < 19 and random.random() < 0.45:
         used = {x["name"] for x in pool} | {fb["coach"]["name"]}
         for _ in range(15):
             nat = random.choice(["Brasil", "Brasil", "Argentina", "Portugal", "Uruguai"])
@@ -317,7 +317,7 @@ def counter_coach_negotiation(state: dict, salary_offer: float, years_offer: int
 
 
 def finalize_coach_negotiation(state: dict) -> tuple[bool, str]:
-    """Assina o contrato negociado, paga multas (técnico atual + clube anterior) e assume o comando."""
+    """Assina o contrato negociado, paga multas e agenda chegada do técnico em 2 a 7 dias (com interino no intervalo)."""
     fb = state["football"]
     fin = state["finance"]
     neg = fb.get("coach_negotiation")
@@ -363,20 +363,24 @@ def finalize_coach_negotiation(state: dict) -> tuple[bool, str]:
         old_coach.setdefault("id", f"c_old_{random.randint(100, 999)}")
         if not any(c["name"] == old_coach["name"] for c in pool):
             pool.append(old_coach)
+        _install_interim_coach(state)
     fb["coach_market"] = pool
 
-    fb["coach"] = cand
+    days_wait = random.randint(2, 7)
+    fb["pending_coach_arrival"] = {
+        "coach": cand,
+        "days_left": days_wait,
+        "total_days": days_wait,
+        "total_cost": total_cost,
+        "old_coach_name": old_coach["name"],
+    }
     fb["coach_negotiation"] = None
-    refresh_coach_trusted_players(state)
-    c_flags = state.setdefault("communication_flags", {})
-    for pid in cand["promises"]:
-        c_flags[f"coach_promise_{pid}"] = state["date"]
 
     prof = "Adaptável" if cand["adaptability"] >= 65 else ("Moderado" if cand["adaptability"] >= 42 else "Teimoso")
     msg = (
-        f"NOVO TREINADOR: {cand['name']} ({cand['preferred_formation']}, {prof}) assinou até {cand['contract_end']} "
-        f"por R$ {cand['salary'] * 1000:.0f}k/mês (custo total multas: R$ {total_cost:.1f} mi). "
-        f"{old_coach['name']} deixou o comando."
+        f"CONTRATO ASSINADO: {cand['name']} ({cand['preferred_formation']}, {prof}) chegará ao CT em {days_wait} dias "
+        f"(até {cand['contract_end']}, R$ {cand['salary'] * 1000:.0f}k/mês, multas R$ {total_cost:.1f} mi). "
+        f"Milton Cruz (Interino) comanda os treinos até a apresentação."
     )
     return True, msg
 
@@ -703,4 +707,275 @@ def tick_coach_promises_and_resignation(state: dict, days: int = 1, after_match:
                 notes.extend(_execute_coach_resignation(state, with_press_blast=False))
 
     return notes
+
+
+def _install_interim_coach(state: dict) -> dict:
+    """Instala Milton Cruz (Interino) no comando técnico temporariamente (sem multa)."""
+    fb = state["football"]
+    interim = {
+        "name": "Milton Cruz (Interino)",
+        "age": 62,
+        "nationality": "Brasil",
+        "tatica": 68,
+        "motivacao": 71,
+        "gestao_elenco": 70,
+        "adaptability": 60,
+        "youth_trust": 70,
+        "preferred_formation": "4-2-3-1",
+        "secondary_formations": ["4-4-2", "4-3-3"],
+        "preferred_style": "equilibrado",
+        "preferred_mentality": "balanceada",
+        "salary": 0.25,
+        "contract_end": state["season"],
+        "confidence": 70,
+        "satisfaction": 70,
+        "is_interim": True,
+        "interim_days": 0,
+        "interim_alerted_30d": False,
+        "trusted_player_ids": [],
+        "pending_replacements": [],
+        "rounds_below_20": 0,
+        "warned_below_35": False,
+        "friction_log": [],
+        "promises": [],
+        "promises_labels": [],
+        "bio": "Comissão técnica permanente do clube comandando interinamente até a chegada do novo treinador efetivo (substituição sem multa).",
+    }
+    fb["coach"] = interim
+    return interim
+
+
+def dismiss_current_coach(state: dict) -> tuple[bool, str]:
+    """Demite o treinador atual imediatamente (sem precisar contratar substituto na hora) e ativa o interino."""
+    fb = state["football"]
+    fin = state["finance"]
+    old_coach = deepcopy(fb["coach"])
+    if old_coach.get("is_interim"):
+        return False, "O comando já está com o Técnico Interino (sem vínculo efetivo para demitir)."
+
+    multa = round(float(old_coach.get("salary", 0.9)) * 6.0, 2)
+    if fin["cash"] < multa:
+        return False, f"Caixa insuficiente para pagar a multa rescisória de {old_coach['name']} (R$ {multa:.1f} mi)."
+
+    fin["cash"] = round(fin["cash"] - multa, 2)
+    fin["dre_ytd"]["operacao_futebol"] = round(fin["dre_ytd"]["operacao_futebol"] + multa, 2)
+    fin["cf_ytd"]["saidas_operacional"] = round(fin["cf_ytd"]["saidas_operacional"] + multa, 2)
+    fin["ytd_exp"]["Operação do futebol"] = round(fin["ytd_exp"].get("Operação do futebol", 0.0) + multa, 2)
+
+    pool = fb.setdefault("coach_market", create_initial_coach_market())
+    old_coach["current_club"] = None
+    old_coach["release_clause"] = 0.0
+    old_coach["project_stability"] = 0
+    old_coach.setdefault("id", f"c_dis_{random.randint(100, 999)}")
+    if not any(c["name"] == old_coach["name"] for c in pool):
+        pool.append(old_coach)
+    fb["coach_market"] = pool
+
+    _install_interim_coach(state)
+    if old_coach.get("confidence", 65) >= 72:
+        state["metrics"]["torcida"] = max(5, state["metrics"]["torcida"] - 2)
+
+    _push_inbox_alert(
+        state,
+        f"Demissão Executada: {old_coach['name']} deixa o comando",
+        (
+            f"O clube encerrou o vínculo de {old_coach['name']} mediante pagamento de multa rescisória de R$ {multa:.1f} mi.\n\n"
+            f"Milton Cruz assume interinamente até a contratação e apresentação de um novo técnico no mercado."
+        ),
+        "Diretoria de Futebol",
+        "Comunicação Oficial",
+    )
+    return True, f"{old_coach['name']} demitido (multa R$ {multa:.1f} mi). Milton Cruz (Interino) assumiu o comando."
+
+
+def tick_coach_arrival_daily(state: dict, days: int = 1) -> list[str]:
+    """Atualiza contagem regressiva de chegada de novo técnico (2–7 dias) e alerta de interino > 30 dias."""
+    fb = state["football"]
+    notes = []
+    pending = fb.get("pending_coach_arrival")
+    if pending:
+        pending["days_left"] = int(pending.get("days_left", 1)) - int(days)
+        if pending["days_left"] <= 0:
+            cand = deepcopy(pending["coach"])
+            fb["coach"] = cand
+            fb["pending_coach_arrival"] = None
+            refresh_coach_trusted_players(state)
+            c_flags = state.setdefault("communication_flags", {})
+            for pid in cand.get("promises", []):
+                c_flags[f"coach_promise_{pid}"] = state["date"]
+            _push_inbox_alert(
+                state,
+                f"Apresentação no CT: {cand['name']} assume o São Paulo",
+                (
+                    f"Após concluir a transição, {cand['name']} se apresentou hoje no CT da Barra Funda e já comanda o elenco "
+                    f"(esquema base {cand['preferred_formation']}).\n\n"
+                    f"A coletiva de apresentação está pronta para ser conduzida."
+                ),
+                cand["name"],
+                "Novo Treinador",
+            )
+            state["press_conference"] = create_press_conference(
+                state,
+                "coach_presentation",
+                {"name": cand["name"], "formation": cand["preferred_formation"], "style": cand.get("preferred_style", "equilibrado")},
+            )
+            notes.append(f"APRESENTAÇÃO: {cand['name']} chegou ao CT da Barra Funda e assumiu o comando!")
+        return notes
+
+    coach = fb.get("coach", {})
+    if coach.get("is_interim"):
+        coach["interim_days"] = int(coach.get("interim_days", 0)) + int(days)
+        if coach["interim_days"] > 30 and not coach.get("interim_alerted_30d"):
+            coach["interim_alerted_30d"] = True
+            state["metrics"]["torcida"] = max(5, state["metrics"]["torcida"] - 2)
+            _push_inbox_alert(
+                state,
+                "Pressão Externa: Mais de 30 dias com Técnico Interino",
+                (
+                    f"O São Paulo completou {coach['interim_days']} dias sob comando interino de Milton Cruz. "
+                    f"Conselheiros, imprensa e torcida cobram a definição de um treinador efetivo no Mercado de Técnicos "
+                    f"para evitar perda de padrão tático na sequência da temporada."
+                ),
+                "Assessoria de Imprensa & Futebol",
+                "Alerta de Gestão",
+            )
+            notes.append("ALERTA: Mais de 30 dias sob comando interino geram pressão por definição de técnico efetivo.")
+    return notes
+
+
+def maybe_trigger_spontaneous_application(state: dict) -> bool:
+    """Rara candidatura espontânea de técnico livre via Inbox (no máximo 1 vez por ano)."""
+    fb = state["football"]
+    season = int(state.get("season", 2026))
+    if fb.get("last_spontaneous_coach_year") == season:
+        return False
+    coach = fb.get("coach", {})
+    if not coach.get("is_interim") and int(coach.get("satisfaction", 72)) >= 48:
+        return False
+    if random.random() > 0.22:
+        return False
+
+    pool = fb.setdefault("coach_market", create_initial_coach_market())
+    free_coaches = [c for c in pool if not c.get("current_club")]
+    if not free_coaches:
+        return False
+    cand = random.choice(free_coaches)
+    fb["last_spontaneous_coach_year"] = season
+    _push_inbox_alert(
+        state,
+        f"Candidatura Espontânea: Estafe de {cand['name']} procura o clube",
+        (
+            f"Representantes do técnico {cand['name']} ({cand['nationality']}, {cand['preferred_formation']}) entraram em contato "
+            f"com a presidência manifestando interesse imediato em assumir o projeto esportivo do São Paulo.\n\n"
+            f"• Tática: {cand['tatica']} | Motivação: {cand['motivacao']} | Pretensão base: R$ {cand['salary'] * 1000:.0f}k/mês\n"
+            f"• Perfil: {cand['bio']}\n\n"
+            f"Você pode abrir negociação diretamente na aba Futebol → Mercado de Técnicos."
+        ),
+        f"Estafe de {cand['name']}",
+        "Candidatura Espontânea",
+    )
+    return True
+
+
+PRESS_POSTURES = {
+    "ambicioso": {"label": "Ambicioso", "torcida": 3, "morale": 2, "gov": -1, "desc": "Cobra títulos, eleva expectativa e empolga arquibancada."},
+    "pragmatico": {"label": "Pragmático", "torcida": 1, "morale": 1, "gov": 2, "desc": "Pés no chão, foco em trabalho e equilíbrio financeiro."},
+    "corporativo": {"label": "Corporativo", "torcida": 0, "morale": 1, "gov": 3, "desc": "Discurso institucional alinhado ao Conselho e patrocinadores."},
+    "provocativo": {"label": "Provocativo", "torcida": 4, "morale": 3, "gov": -3, "desc": "Blindagem agressiva e recado aos rivais; polariza imprensa."},
+}
+
+
+def create_press_conference(state: dict, kind: str, subject_data: dict) -> dict:
+    """Gera coletiva de imprensa ágil (2 a 3 perguntas) para apresentação de técnico ou reforço."""
+    name = subject_data.get("name", "Reforço")
+    if kind == "coach_presentation":
+        title = f"Coletiva de Apresentação — {name}"
+        subtitle = f"Novo treinador assume o comando técnico ({subject_data.get('formation', '4-2-3-1')})."
+        questions = [
+            {
+                "id": "q1",
+                "reporter": "Repórter (Setorista do MorumBIS)",
+                "text": f"Presidente, o que motivou a escolha por {name} e qual é o objetivo esportivo imediato desta comissão?",
+            },
+            {
+                "id": "q2",
+                "reporter": "Comentarista de TV",
+                "text": "A torcida espera futebol ofensivo, mas o orçamento exige responsabilidade. Como equilibrar resultado e sustentabilidade?",
+            },
+            {
+                "id": "q3",
+                "reporter": "Portal Esportivo",
+                "text": "Cotia terá espaço com o novo treinador ou a prioridade será o elenco principal já formado?",
+            },
+        ]
+    else:
+        pos = subject_data.get("pos", "atleta")
+        ovr = subject_data.get("ovr", 75)
+        title = f"Apresentação Oficial — {name} ({pos})"
+        subtitle = f"Coletiva de imprensa do reforço tricolor (Nível {ovr})."
+        questions = [
+            {
+                "id": "q1",
+                "reporter": "Setorista Tricolor",
+                "text": f"Presidente, {name} chega sob grande expectativa para o setor ({pos}). O que ele acrescenta ao time titular?",
+            },
+            {
+                "id": "q2",
+                "reporter": "Rádio Esportiva",
+                "text": "O investimento feito nesta contratação pressiona por títulos já nesta temporada?",
+            },
+        ]
+    return {
+        "id": f"press_{state['date']}_{random.randint(100, 999)}",
+        "kind": kind,
+        "title": title,
+        "subtitle": subtitle,
+        "subject": subject_data,
+        "questions": questions,
+        "postures": PRESS_POSTURES,
+    }
+
+
+def answer_press_conference(state: dict, answers: list[str] | None = None, delegated: bool = False) -> tuple[bool, str]:
+    """Resolve coletiva de imprensa com base nas posturas escolhidas (ou delegada à assessoria)."""
+    pc = state.get("press_conference")
+    if not pc:
+        return False, "Nenhuma coletiva de imprensa pendente."
+
+    if delegated:
+        state["press_conference"] = None
+        state["metrics"]["governanca"] = min(100, int(state["metrics"]["governanca"]) + 1)
+        return True, f"Coletiva '{pc['title']}' delegada à Comunicação (+1 Governança, repercussão neutra)."
+
+    chosen = answers or ["pragmatico"] * len(pc.get("questions", []))
+    t_delta, m_delta, g_delta = 0, 0, 0
+    labels = []
+    for p_key in chosen[:len(pc.get("questions", []))]:
+        p = PRESS_POSTURES.get(p_key, PRESS_POSTURES["pragmatico"])
+        t_delta += p["torcida"]
+        m_delta += p["morale"]
+        g_delta += p["gov"]
+        labels.append(p["label"])
+
+    # Normaliza impacto para manter equilíbrio (entre -4 e +6)
+    t_delta = max(-4, min(6, int(round(t_delta * 0.65))))
+    m_delta = max(-3, min(5, int(round(m_delta * 0.6))))
+    g_delta = max(-5, min(5, int(round(g_delta * 0.7))))
+
+    state["metrics"]["torcida"] = max(5, min(100, int(state["metrics"]["torcida"]) + t_delta))
+    state["metrics"]["governanca"] = max(5, min(100, int(state["metrics"]["governanca"]) + g_delta))
+    for p in state["football"]["squad"]:
+        if not p.get("separated"):
+            p["morale"] = max(15, min(98, int(p["morale"]) + m_delta))
+
+    state["press_conference"] = None
+    return True, (
+        f"Coletiva encerrada ({', '.join(labels)}): "
+        f"Torcida {t_delta:+d}, Moral do Elenco {m_delta:+d}, Governança/Imprensa {g_delta:+d}."
+    )
+
+
+def skip_press_conference(state: dict) -> tuple[bool, str]:
+    return answer_press_conference(state, delegated=True)
+
 

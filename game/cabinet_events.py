@@ -185,39 +185,36 @@ def maybe_trigger_cabinet_event(state: dict) -> dict | None:
         return None
     crisis_cands = [ev for ev in eligible if _has_state_crisis_trigger(ev)]
 
-    # 1. Período de CALMARIA: respira sem crises triviais (raríssima chance < 2%/dia após 18+ dias)
+    # 1. Período de CALMARIA: respira sem crises triviais
     if regime == "calmaria":
-        if cab["days_since_last"] < 18 or int(cab.get("triggered_this_month", 0)) >= 1:
+        if cab["days_since_last"] < 24 or int(cab.get("triggered_this_month", 0)) >= 1:
             return None
-        if random.random() > 0.025:
+        if random.random() > 0.02:
             return None
         weights = [max(1, int(ev["trigger"].get("randomWeight", 10))) for ev in eligible]
         return _activate_event(state, random.choices(eligible, weights=weights, k=1)[0])
 
-    # 2. Janela de ALTA PRESSÃO: surto de 2 a 3 decisões na mesma semana crítica!
+    # 2. Janela de ALTA PRESSÃO: 2 decisões em semanas críticas, sem spam mensal
     if regime == "alta_pressao":
-        if int(cab.get("triggered_this_month", 0)) >= 4 or cab["days_since_last"] < 3:
+        if int(cab.get("triggered_this_month", 0)) >= 2 or cab["days_since_last"] < 11:
             return None
-        prob = 0.34 if crisis_cands else 0.22
+        prob = 0.22 if crisis_cands else 0.14
         if random.random() > prob:
             return None
         pool = crisis_cands if (crisis_cands and random.random() < 0.65) else eligible
         weights = [max(1, int(ev["trigger"].get("randomWeight", 10))) for ev in pool]
         first_ev = random.choices(pool, weights=weights, k=1)[0]
-        # 55% de chance de gerar uma 2ª decisão simultânea na fila desta semana crítica!
         others = [ev for ev in eligible if ev["id"] != first_ev["id"]]
-        if others and len(cab["pending_queue"]) < 2 and random.random() < 0.55:
+        if others and len(cab["pending_queue"]) < 1 and random.random() < 0.35:
             w2 = [max(1, int(ev["trigger"].get("randomWeight", 10))) for ev in others]
             cab["pending_queue"].append(deepcopy(random.choices(others, weights=w2, k=1)[0]))
         return _activate_event(state, first_ev)
 
-    # 3. Regime NORMAL: cadência moderada e orgânica
-    if cab["days_since_last"] < 9 or int(cab.get("triggered_this_month", 0)) >= 2:
+    # 3. Regime NORMAL: cadência moderada (~18–22 dias entre eventos)
+    if cab["days_since_last"] < 18 or int(cab.get("triggered_this_month", 0)) >= 1:
         return None
     day_of_month = int(state["date"].split("-")[2])
-    prob = 0.14 if cab["triggered_this_month"] == 0 else 0.06
-    if day_of_month >= 20 and cab["triggered_this_month"] == 0:
-        prob = 0.24
+    prob = 0.09 if day_of_month < 20 else 0.15
     if random.random() > prob:
         return None
     weights = [max(1, int(ev["trigger"].get("randomWeight", 10))) for ev in eligible]
@@ -253,8 +250,21 @@ def apply_event_effects(state: dict, effects: dict) -> list[str]:
     trust_d = float(effects.get("trustDelta", 0.0) or 0.0)
     if trust_d != 0.0:
         from . import commercial as _com
-        eff_t = _com.apply_trust_shock(state, trust_d)
-        notes.append(f"Confiança Geral {eff_t:+.1f}")
+        # Ajuste P0: teto anual de ganho positivo de confiança via Eventos de Gabinete (+5,5 pts/ano)
+        yr_key = str(state.get("season", 2027))
+        cab = state.setdefault("cabinet", {})
+        ytd_map = cab.setdefault("trust_gain_ytd", {})
+        if trust_d > 0:
+            used = float(ytd_map.get(yr_key, 0.0))
+            rem = max(0.0, 5.5 - used)
+            capped_d = min(trust_d * 0.45, rem)
+            if capped_d > 0.05:
+                eff_t = _com.apply_trust_shock(state, capped_d)
+                ytd_map[yr_key] = round(used + abs(eff_t), 2)
+                notes.append(f"Confiança Geral {eff_t:+.1f}")
+        else:
+            eff_t = _com.apply_trust_shock(state, trust_d)
+            notes.append(f"Confiança Geral {eff_t:+.1f}")
 
     rel_d = float(effects.get("relevanceDelta", 0.0) or 0.0)
     if rel_d != 0.0:

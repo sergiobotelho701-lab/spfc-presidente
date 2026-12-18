@@ -175,6 +175,7 @@ def create_national_pyramid(
             "champion": None,
             "promoted": [],
             "relegated": [],
+            "playoff_bracket": None,
         },
         "serie_c": {
             "name": "Brasileirão Série C",
@@ -184,6 +185,7 @@ def create_national_pyramid(
             "champion": None,
             "promoted": [],
             "relegated": [],
+            "quadrangulars": None,
         },
         "serie_d": {
             "name": "Brasileirão Série D",
@@ -267,7 +269,22 @@ def process_day_pyramid_and_secondary(state: dict, sim_fn, apply_table_fn, sort_
                 if sb["round"] >= len(sb["schedule"]):
                     ranked = sort_table_fn(sb["table"])
                     sb["champion"] = ranked[0]["team"]
-                    sb["promoted"] = [r["team"] for r in ranked[:4]]
+                    direct_prom = [r["team"] for r in ranked[:2]]
+                    # Playoff de Acesso da Série B (3º x 6º e 4º x 5º -> 2 vagas restantes)
+                    semis = []
+                    playoff_winners = []
+                    if len(ranked) >= 6:
+                        pairs_po = [(ranked[2]["team"], ranked[5]["team"], "3º", "6º"), (ranked[3]["team"], ranked[4]["team"], "4º", "5º")]
+                        for h_po, a_po, s_h, s_a in pairs_po:
+                            gh_po, ga_po, pen_po = sim_fn(state, h_po, a_po, True, is_minor_match=False)
+                            w_po = winner_fn(h_po, a_po, gh_po, ga_po, pen_po)
+                            sc_po = f"{gh_po} - {ga_po}" + (f" ({pen_po[0]}-{pen_po[1]} p)" if pen_po else "")
+                            semis.append({"home": h_po, "away": a_po, "seed_home": s_h, "seed_away": s_a, "score": sc_po, "winner": w_po})
+                            playoff_winners.append(w_po)
+                    else:
+                        playoff_winners = [r["team"] for r in ranked[2:4]]
+                    sb["playoff_bracket"] = {"direct": direct_prom, "semis": semis, "promoted_playoff": playoff_winners}
+                    sb["promoted"] = direct_prom + playoff_winners
                     sb["relegated"] = [r["team"] for r in ranked[-4:]]
 
     # 2. Série C
@@ -282,9 +299,39 @@ def process_day_pyramid_and_secondary(state: dict, sim_fn, apply_table_fn, sort_
                     apply_table_fn(sc["table"], h, a, gh, ga)
                 if sc["round"] >= len(sc["schedule"]):
                     ranked = sort_table_fn(sc["table"])
-                    sc["champion"] = ranked[0]["team"]
-                    sc["promoted"] = [r["team"] for r in ranked[:4]]
                     sc["relegated"] = [r["team"] for r in ranked[-4:]]
+                    # Quadrangulares Finais da Série C (1º,4º,5º,8º e 2º,3º,6º,7º — 6 rodadas)
+                    if len(ranked) >= 8:
+                        g_b_teams = [ranked[0]["team"], ranked[3]["team"], ranked[4]["team"], ranked[7]["team"]]
+                        g_c_teams = [ranked[1]["team"], ranked[2]["team"], ranked[5]["team"], ranked[6]["team"]]
+                        quads = {}
+                        quad_winners = []
+                        sc_prom = []
+                        for qlbl, qteams in [("Grupo B (Acesso)", g_b_teams), ("Grupo C (Acesso)", g_c_teams)]:
+                            qtbl = {t: _make_row(t) for t in qteams}
+                            rr1 = _round_robin(qteams, 3)
+                            rr2 = [[(a, h) for h, a in r] for r in rr1]
+                            for rnd_pairs in rr1 + rr2:
+                                for h_q, a_q in rnd_pairs:
+                                    gh_q, ga_q, _ = sim_fn(state, h_q, a_q, False, is_minor_match=False)
+                                    apply_table_fn(qtbl, h_q, a_q, gh_q, ga_q)
+                            qranked = sort_table_fn(qtbl)
+                            quads[qlbl] = qranked
+                            sc_prom.extend([r["team"] for r in qranked[:2]])
+                            quad_winners.append(qranked[0]["team"])
+                        # Final da Série C entre os líderes dos quadrangulares
+                        fh, fa = quad_winners[0], quad_winners[1]
+                        fgh, fga, fpen = sim_fn(state, fh, fa, True, is_minor_match=False)
+                        champ_c = winner_fn(fh, fa, fgh, fga, fpen)
+                        sc["champion"] = champ_c
+                        sc["promoted"] = sc_prom
+                        sc["quadrangulars"] = {
+                            "groups": quads,
+                            "final": {"home": fh, "away": fa, "score": f"{fgh} - {fga}" + (f" ({fpen[0]}-{fpen[1]} p)" if fpen else ""), "winner": champ_c},
+                        }
+                    else:
+                        sc["champion"] = ranked[0]["team"]
+                        sc["promoted"] = [r["team"] for r in ranked[:4]]
 
     # 3. Série D — Grupos + Mata-Mata (Semifinalistas sobem à Série C!)
     sd = comps.get("serie_d")
