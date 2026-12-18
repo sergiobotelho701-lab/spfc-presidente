@@ -1,4 +1,4 @@
-"""Servidor web local (Flask) v8.0 para o simulador Presidente Tricolor — SPFC."""
+"""Servidor web local (Flask) v9.2.1 para o simulador Presidente Tricolor — SPFC."""
 
 from flask import Flask, jsonify, render_template, request
 from game import (
@@ -7,6 +7,16 @@ from game import (
 )
 
 app = Flask(__name__)
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+
+
+@app.after_request
+def _disable_browser_cache(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+
 
 STATE: dict = engine.load_game() or engine.new_game()
 
@@ -519,4 +529,5 @@ def api_action():
 
 
 if __name__ == "__main__":
+    print("=== PRESIDENTE TRICOLOR v9.2.1 — http://127.0.0.1:5000 ===", flush=True)
     app.run(host="0.0.0.0", port=5000, debug=False)

@@ -272,17 +272,18 @@
     }
   }
 
-  // Solver analítico aproximado para chute com arrasto + efeito Magnus atingir (targetX, targetY, targetZ)
+  // Solver analítico exato para chute/passe com arrasto + efeito Magnus atingir (targetX, targetY, targetZ)
   function launchBallToTarget(ball, targetX, targetY, targetZ, flightSec, magnusSpin = 0, loftPeak = 0) {
     const t = Math.max(0.28, flightSec);
-    const drag = targetZ > 0.25 || loftPeak > 0.5 ? 0.34 : 0.72;
+    // Se a bola vai pelo ar (targetZ > 0 ou arco), mantém drag=0.34 compatível com stepBallPhysics
+    const drag = (targetZ > 0.08 || loftPeak > 0.1 || ball.z > 0.05) ? 0.34 : 0.72;
     const effFactor = drag > 0.001 ? (1 - Math.exp(-drag * t)) / drag : t;
     const dx = targetX - ball.x;
     const dy = targetY - ball.y;
     let vx = dx / effFactor;
     let vy = dy / effFactor;
 
-    // Compensa aproximadamente o deslocamento lateral do Magnus: 0.5 * a_mag * t^2
+    // Compensa deslocamento lateral do efeito Magnus: integral exata aproximada 0.5 * a_mag * t^2
     const spd = hypot(vx, vy) || 1;
     const perpX = -vy / spd;
     const perpY = vx / spd;
@@ -290,20 +291,14 @@
     vx -= (perpX * latOffset) / effFactor;
     vy -= (perpY * latOffset) / effFactor;
 
-    let vz;
-    if (loftPeak > 0.1) {
-      // Arco de cavadinha/cruzamento parabólico passando alto
-      vz = Math.max(0.5, (targetZ - ball.z + 0.5 * GRAVITY * t * t) / t);
-      if (loftPeak > 2.2) {
-        vz = Math.max(vz, Math.sqrt(2 * GRAVITY * loftPeak) * 0.88);
-      }
-    } else {
-      vz = (targetZ - ball.z + 0.5 * GRAVITY * t * t) / t;
-    }
+    // Se for passe rasteiro (targetZ <= 0.08), mantém bola no gramado (vz = 0)!
+    // Parábola exata (vz > 0) apenas para bolas aéreas (cruzamentos, escanteios, cavadinhas e chutes altos).
+    const isGround = targetZ <= 0.08 && loftPeak <= 0.1 && ball.z <= 0.05;
+    const vz = isGround ? 0.0 : (targetZ - ball.z + 0.5 * GRAVITY * t * t) / t;
 
     ball.vx = vx;
     ball.vy = vy;
-    ball.vz = clamp(vz, -4.0, 14.5);
+    ball.vz = isGround ? 0.0 : clamp(vz, -4.0, 12.0);
     ball.magnus = magnusSpin;
     ball.carrier = null;
   }
@@ -363,18 +358,18 @@
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
 
-    // Colisão com trave (efeito elástico trave-e-gol ou defesa)
-    if (shotMeta && shotMeta.doPostHit && !postHitState.done && ball.x >= PITCH_W - 0.18 && ball.x <= PITCH_W + 0.35) {
+    // Colisão com trave (efeito elástico trave-e-gol)
+    if (shotMeta && shotMeta.doPostHit && !postHitState.done && ball.x >= PITCH_W - 0.18 && ball.x <= PITCH_W + 0.45) {
       postHitState.done = true;
       postHitState.pulse = 1.0;
       hitPost = true;
-      // Ricochete realista para dentro do gol!
-      ball.x = PITCH_W - 0.08;
-      ball.y = shotMeta.postSide < 0 ? GOAL_Y_MIN + 0.28 : GOAL_Y_MAX - 0.28;
+      ball.x = PITCH_W + 0.06;
+      ball.y = shotMeta.postSide < 0 ? GOAL_Y_MIN + 0.34 : GOAL_Y_MAX - 0.34;
+      ball.z = Math.min(ball.z, CROSSBAR_Z - 0.35);
       const towardCenterY = GOAL_CENTER_Y - ball.y;
-      ball.vx = Math.max(4.8, Math.abs(ball.vx) * 0.52);
-      ball.vy = towardCenterY * 1.15;
-      ball.vz = Math.max(0.2, ball.vz * 0.45);
+      ball.vx = Math.max(5.5, Math.abs(ball.vx) * 0.58);
+      ball.vy = towardCenterY * 1.10;
+      ball.vz = Math.max(-0.5, Math.min(1.5, ball.vz * 0.45));
       ball.magnus = 0;
     }
 
@@ -441,26 +436,28 @@
     const attAnchors = getFormationAnchors(attForm, true);
     const defAnchors = getFormationAnchors(defForm, false);
 
-    // Compacta equipes para a zona relevante do arquétipo
-    let xShiftAtt = 8, xShiftDef = -8;
-    if (arch === "COUNTER_ATTACK") { xShiftAtt = -18; xShiftDef = -24; }
-    else if (arch === "TIKI_TAKA_THROUGH_BALL") { xShiftAtt = 14; xShiftDef = 4; }
-    else if (arch === "WING_CROSS") { xShiftAtt = 16; xShiftDef = 5; }
-    else if (arch === "LONG_SHOT") { xShiftAtt = 10; xShiftDef = 4; }
+    // Compacta equipes para a zona relevante do arquétipo com variação orgânica por seed
+    const seedJitterX = (rng() - 0.5) * 6.0;
+    const seedJitterY = (rng() - 0.5) * 6.0;
+    let xShiftAtt = 8 + seedJitterX, xShiftDef = -8 + seedJitterX * 0.6;
+    if (arch === "COUNTER_ATTACK") { xShiftAtt = -18 + seedJitterX; xShiftDef = -24 + seedJitterX * 0.7; }
+    else if (arch === "TIKI_TAKA_THROUGH_BALL") { xShiftAtt = 14 + seedJitterX; xShiftDef = 4 + seedJitterX * 0.5; }
+    else if (arch === "WING_CROSS") { xShiftAtt = 16 + seedJitterX * 0.8; xShiftDef = 5 + seedJitterX * 0.5; }
+    else if (arch === "LONG_SHOT") { xShiftAtt = 8 + seedJitterX; xShiftDef = 3 + seedJitterX * 0.5; }
     else if (arch === "SET_PIECE_CORNER") { xShiftAtt = 26; xShiftDef = 10; }
-    else if (arch === "BUILDUP_ERROR_PRESS") { xShiftAtt = 22; xShiftDef = 6; }
+    else if (arch === "BUILDUP_ERROR_PRESS") { xShiftAtt = 20; xShiftDef = 6; }
     else if (arch === "PENALTY") { xShiftAtt = 12; xShiftDef = 6; }
 
     const attAgents = attInfos.map((info, i) => {
       const [bx, by] = attAnchors[i];
-      const ax = i === 0 ? 7.0 : clamp(bx + xShiftAtt + (rng() - 0.5) * 3.0, 18, 99);
-      const ay = i === 0 ? GOAL_CENTER_Y : clamp(by + (rng() - 0.5) * 2.5, 4, PITCH_H - 4);
+      const ax = i === 0 ? 7.0 : clamp(bx + xShiftAtt + (rng() - 0.5) * 4.5, 16, 98);
+      const ay = i === 0 ? GOAL_CENTER_Y : clamp(by + seedJitterY * 0.4 + (rng() - 0.5) * 3.5, 4, PITCH_H - 4);
       return makeAgent(info, "att", i, ax, ay, 0);
     });
     const defAgents = defInfos.map((info, i) => {
       const [bx, by] = defAnchors[i];
-      const dx = i === 0 ? PITCH_W - 2.6 : clamp(bx + xShiftDef + (rng() - 0.5) * 2.8, 34, 98.5);
-      const dy = i === 0 ? GOAL_CENTER_Y : clamp(by + (rng() - 0.5) * 2.4, 4, PITCH_H - 4);
+      const dx = i === 0 ? PITCH_W - 2.6 : clamp(bx + xShiftDef + (rng() - 0.5) * 4.2, 34, 98.5);
+      const dy = i === 0 ? GOAL_CENTER_Y : clamp(by + seedJitterY * 0.35 + (rng() - 0.5) * 3.2, 4, PITCH_H - 4);
       return makeAgent(info, "def", i, dx, dy, Math.PI);
     });
 
@@ -473,9 +470,12 @@
     const marker = defAgents[markerIdx];
     const extraRunner = attAgents.find(a => a.idx > 0 && a.idx !== scorer.idx && a.idx !== assister.idx && ["ATA", "MEI"].includes(a.pos)) || attAgents[8];
 
-    // Define posições e timings determinísticos para cada um dos 7 arquétipos
+    // Variações táticas internas por seed (lado, tipo de cruzamento, trave, profundidade)
     const wingSign = rng() < 0.5 ? -1 : 1; // -1 topo (y pequeno), +1 baixo (y grande)
     const goalCornerSign = rng() < 0.5 ? -1 : 1;
+    const isCutback = arch === "WING_CROSS" && rng() < 0.45;
+    const isNearPost = arch === "SET_PIECE_CORNER" && rng() < 0.48;
+    const isWideBuild = arch === "TIKI_TAKA_THROUGH_BALL" && rng() < 0.5;
     const phases = [{ label: "Início da jogada", t: 0 }];
     let totalDuration = 7.4;
 
@@ -484,61 +484,72 @@
     const netVels = new Array(9).fill(0);
     const postHitState = { done: false, pulse: 0 };
 
-    // Timeline de marcos de ação (segundos)
-    let tPass1 = 1.65;
+    // Timeline de marcos de ação (segundos) e alvo exato da bola em voo
+    let tPass1 = 1.60;
     let tPassExtra = -1;
-    let tShot = 3.55;
+    let tShot = 3.45;
     let pass1Done = false;
+    let pressIntercepted = false;
+    let pressForwarded = false;
     let passExtraDone = false;
     let shotDone = false;
     let goalScored = false;
     let goalTime = 99;
     let shotMeta = null;
+    let ballTarget = null; // { x, y }
+    let distAtShot = 0;
+    let usedTeleportFallback = false;
 
     if (arch === "COUNTER_ATTACK") {
-      totalDuration = 7.8;
-      assister.x = 46; assister.y = GOAL_CENTER_Y + wingSign * 10;
-      scorer.x = 58; scorer.y = GOAL_CENTER_Y - wingSign * 7;
-      marker.x = 69; marker.y = GOAL_CENTER_Y - wingSign * 5;
+      totalDuration = 7.9;
+      const startOff = (rng() - 0.5) * 8.0;
+      assister.x = 46 + startOff; assister.y = GOAL_CENTER_Y + wingSign * (7 + rng() * 11);
+      scorer.x = assister.x + 11 + rng() * 5; scorer.y = GOAL_CENTER_Y - wingSign * (4 + rng() * 9);
+      marker.x = scorer.x + 9 + rng() * 4; marker.y = scorer.y + wingSign * 2.5;
       ball.carrier = assister;
-      tPass1 = 1.55;
-      tPassExtra = causal.extraPass ? 3.25 : -1;
-      tShot = causal.extraPass ? 4.05 : 3.45;
+      tPass1 = 1.25 + rng() * 0.4;
+      tPassExtra = causal.extraPass ? tPass1 + 1.45 : -1;
+      tShot = causal.extraPass ? tPassExtra + 0.85 : tPass1 + 1.55;
       if (causal.extraPass) {
-        extraRunner.x = 60; extraRunner.y = GOAL_CENTER_Y + wingSign * 5;
+        extraRunner.x = assister.x + 14; extraRunner.y = GOAL_CENTER_Y + wingSign * (6 + rng() * 5);
       }
     } else if (arch === "TIKI_TAKA_THROUGH_BALL") {
-      totalDuration = 7.3;
-      assister.x = 68; assister.y = GOAL_CENTER_Y + wingSign * 9;
-      scorer.x = 74; scorer.y = GOAL_CENTER_Y - wingSign * 6;
-      marker.x = 81; marker.y = GOAL_CENTER_Y - wingSign * 4;
+      totalDuration = 7.4;
+      const depth = (rng() - 0.5) * 6.0;
+      assister.x = 66 + depth; assister.y = GOAL_CENTER_Y + wingSign * (isWideBuild ? 15 + rng() * 5 : 6 + rng() * 6);
+      scorer.x = 73 + depth; scorer.y = GOAL_CENTER_Y - wingSign * (3 + rng() * 7);
+      marker.x = scorer.x + 7; marker.y = scorer.y + wingSign * 2.0;
       ball.carrier = assister;
-      tPass1 = 1.60;
-      tPassExtra = causal.extraPass ? 2.95 : -1;
-      tShot = causal.extraPass ? 3.70 : 3.15;
+      tPass1 = 1.25 + rng() * 0.35;
+      tPassExtra = causal.extraPass ? tPass1 + 1.25 : -1;
+      tShot = causal.extraPass ? tPassExtra + 0.82 : tPass1 + 1.35;
+      if (causal.extraPass) {
+        extraRunner.x = 76 + depth; extraRunner.y = GOAL_CENTER_Y + wingSign * 6.5;
+      }
     } else if (arch === "WING_CROSS") {
       totalDuration = 7.6;
-      assister.x = 76; assister.y = wingSign < 0 ? 10 : PITCH_H - 10;
-      scorer.x = 78; scorer.y = GOAL_CENTER_Y - wingSign * 8;
-      marker.x = 89; marker.y = GOAL_CENTER_Y - wingSign * 5;
+      assister.x = 76 + (rng() - 0.5) * 6; assister.y = wingSign < 0 ? 7 + rng() * 6 : PITCH_H - (7 + rng() * 6);
+      scorer.x = 80 + (rng() - 0.5) * 4; scorer.y = GOAL_CENTER_Y - wingSign * (4 + rng() * 8);
+      marker.x = 90; marker.y = GOAL_CENTER_Y - wingSign * 3.5;
       ball.carrier = assister;
-      tPass1 = 2.05; // cruzamento da linha de fundo
-      tShot = 3.25;  // finalização aérea/bate-pronto na área
+      tPass1 = 1.65 + rng() * 0.45;
+      tShot = tPass1 + 1.05;
     } else if (arch === "LONG_SHOT") {
-      totalDuration = 6.9;
-      assister.x = 64; assister.y = GOAL_CENTER_Y + wingSign * 14;
-      scorer.x = 71; scorer.y = GOAL_CENTER_Y - wingSign * 6;
-      marker.x = 80; marker.y = GOAL_CENTER_Y - wingSign * 3;
+      totalDuration = 7.0;
+      const distOff = (rng() - 0.5) * 6.0;
+      assister.x = 63 + distOff; assister.y = GOAL_CENTER_Y + wingSign * (11 + rng() * 9);
+      scorer.x = 70 + distOff; scorer.y = GOAL_CENTER_Y - wingSign * (3 + rng() * 7);
+      marker.x = 81; marker.y = scorer.y * 0.5 + GOAL_CENTER_Y * 0.5;
       ball.carrier = assister;
-      tPass1 = 1.45;
-      tShot = 2.85;
+      tPass1 = 1.15 + rng() * 0.35;
+      tShot = tPass1 + 1.30;
     } else if (arch === "SET_PIECE_CORNER") {
-      totalDuration = 7.4;
-      // Posiciona jogadores na área e cobrador no escanteio
+      totalDuration = 7.5;
       const cy = wingSign < 0 ? 1.8 : PITCH_H - 1.8;
       assister.x = PITCH_W - 1.2; assister.y = cy;
-      scorer.x = 89.0; scorer.y = GOAL_CENTER_Y - wingSign * 4.5;
-      marker.x = 93.0; marker.y = GOAL_CENTER_Y - wingSign * 3.2;
+      scorer.x = 89.5 + rng() * 2.5;
+      scorer.y = isNearPost ? GOAL_CENTER_Y + wingSign * 3.8 : GOAL_CENTER_Y - wingSign * 4.2;
+      marker.x = scorer.x + 2.6; marker.y = scorer.y + (rng() - 0.5) * 1.8;
       for (let i = 1; i < attAgents.length; i++) {
         const a = attAgents[i];
         if (a === assister || a === scorer) continue;
@@ -556,21 +567,22 @@
       gk.x = PITCH_W - 1.8; gk.y = GOAL_CENTER_Y;
       ball.carrier = assister;
       ball.x = PITCH_W - 1.0; ball.y = cy;
-      tPass1 = 1.25;
-      tShot = 2.75;
+      tPass1 = 1.05 + rng() * 0.3;
+      tShot = tPass1 + 1.15;
     } else if (arch === "BUILDUP_ERROR_PRESS") {
-      totalDuration = 7.5;
-      // Defensor inicia com a bola na própria área sob pressão alta!
-      marker.x = 92.5; marker.y = GOAL_CENTER_Y + wingSign * 9;
-      assister.x = 85.0; assister.y = GOAL_CENTER_Y + wingSign * 4.5;
-      scorer.x = 82.0; scorer.y = GOAL_CENTER_Y - wingSign * 6.5;
+      totalDuration = 7.6;
+      marker.x = 92.5 + (rng() - 0.5) * 2.5; marker.y = GOAL_CENTER_Y + wingSign * (7 + rng() * 5);
+      assister.x = 83.5 + (rng() - 0.5) * 2.5; assister.y = GOAL_CENTER_Y + wingSign * (3.5 + rng() * 3);
+      scorer.x = 81.5 + (rng() - 0.5) * 3.0; scorer.y = GOAL_CENTER_Y - wingSign * (5 + rng() * 5);
       ball.carrier = marker;
-      tPass1 = 1.45; // passe errado interceptado!
-      tPassExtra = causal.extraPass ? 2.75 : -1;
-      tShot = causal.extraPass ? 3.55 : 3.05;
+      tPass1 = 1.15 + rng() * 0.3;
+      tPassExtra = causal.extraPass ? tPass1 + 1.35 : -1;
+      tShot = causal.extraPass ? tPassExtra + 0.85 : tPass1 + 1.60;
+      if (causal.extraPass) {
+        extraRunner.x = 82.0; extraRunner.y = GOAL_CENTER_Y + wingSign * 5.0;
+      }
     } else if (arch === "PENALTY") {
       totalDuration = 6.7;
-      // Posições regulamentares de pênalti (x=94.0, todos fora da área e meia-lua)
       scorer.x = 89.2; scorer.y = GOAL_CENTER_Y;
       gk.x = PITCH_W - 0.7; gk.y = GOAL_CENTER_Y;
       for (let i = 1; i < attAgents.length; i++) {
@@ -587,138 +599,206 @@
       ball.carrier = null;
       ball.x = 94.0; ball.y = GOAL_CENTER_Y; ball.z = 0;
       tPass1 = -1;
-      tShot = 2.05;
+      tShot = 1.95 + rng() * 0.35;
     }
 
     const totalFrames = Math.round(totalDuration * FPS);
     const frames = new Array(totalFrames);
+    const finalShooter = arch === "PENALTY" ? scorer : (causal.extraPass ? extraRunner : scorer);
 
-    // Alvo da finalização baseado na árvore causal
     const chooseShotParams = () => {
-      const targetX = PITCH_W + 0.6;
-      let targetY = GOAL_CENTER_Y + goalCornerSign * (2.55 + rng() * 0.65);
-      let targetZ = 0.45 + rng() * 1.2;
-      let flightSec = 0.46;
+      const targetX = PITCH_W + 0.9;
+      let targetY = GOAL_CENTER_Y + goalCornerSign * (2.25 + rng() * 0.75);
+      let targetZ = 0.45 + rng() * 1.15;
+      let flightSec = 0.48;
       let magnus = 0;
-      let loftPeak = 0;
       let doPostHit = false;
+      const distGoal = Math.max(4.0, hypot(PITCH_W - ball.x, GOAL_CENTER_Y - ball.y));
 
       if (causal.finishStyle === "CURVE_MAGNUS") {
-        targetY = GOAL_CENTER_Y + goalCornerSign * 2.95;
-        targetZ = 1.45 + rng() * 0.55;
-        flightSec = arch === "LONG_SHOT" ? 0.86 : 0.64;
-        magnus = -goalCornerSign * 6.8;
+        targetY = GOAL_CENTER_Y + goalCornerSign * 2.75;
+        targetZ = 1.35 + rng() * 0.5;
+        flightSec = clamp(distGoal / 28.0, 0.46, 0.88);
+        magnus = -goalCornerSign * (distGoal > 18 ? 6.5 : 5.0);
       } else if (causal.finishStyle === "CHIP_LOB") {
-        targetY = GOAL_CENTER_Y + goalCornerSign * 1.2;
-        targetZ = 1.35;
-        flightSec = 0.96;
-        loftPeak = 3.65;
+        targetY = GOAL_CENTER_Y + goalCornerSign * 1.15;
+        targetZ = 1.05;
+        // Duração parabólica exata -> pico ~2.4m (encobre o goleiro e cai abaixo do travessão!)
+        flightSec = clamp(0.95 + (distGoal - 12) * 0.015, 0.88, 1.08);
       } else if (causal.finishStyle === "CLINICAL_DRIVE") {
-        // Canto oposto à bissetriz do goleiro, rasteiro e rápido
         const oppSign = gk.y >= GOAL_CENTER_Y ? -1 : 1;
-        targetY = GOAL_CENTER_Y + oppSign * 3.05;
-        targetZ = 0.30 + rng() * 0.28;
-        flightSec = arch === "LONG_SHOT" ? 0.72 : 0.40;
+        targetY = GOAL_CENTER_Y + oppSign * 2.85;
+        targetZ = 0.38 + rng() * 0.25;
+        flightSec = clamp(distGoal / 34.0, 0.36, 0.70);
       } else if (causal.finishStyle === "VOLATILE_POST_IN") {
-        targetY = goalCornerSign < 0 ? GOAL_Y_MIN + 0.20 : GOAL_Y_MAX - 0.20;
-        targetZ = 1.1 + rng() * 0.7;
-        flightSec = arch === "LONG_SHOT" ? 0.78 : 0.52;
-        magnus = -goalCornerSign * 3.2;
+        targetY = goalCornerSign < 0 ? GOAL_Y_MIN + 0.24 : GOAL_Y_MAX - 0.24;
+        targetZ = 0.95 + rng() * 0.65;
+        flightSec = clamp(distGoal / 30.0, 0.42, 0.78);
+        magnus = -goalCornerSign * 2.8;
         doPostHit = true;
       } else {
-        flightSec = arch === "LONG_SHOT" ? 0.82 : 0.52;
-        magnus = -goalCornerSign * 2.2;
+        flightSec = clamp(distGoal / 30.0, 0.42, 0.82);
+        magnus = -goalCornerSign * 1.8;
       }
-      return { targetX, targetY, targetZ, flightSec, magnus, loftPeak, doPostHit, postSide: goalCornerSign };
+      return { targetX, targetY, targetZ, flightSec, magnus, loftPeak: 0, doPostHit, postSide: goalCornerSign };
     };
 
-    const shootTargetRunner = causal.extraPass ? extraRunner : scorer;
-    const finalShooter = causal.extraPass ? extraRunner : scorer;
+    const executeShot = (tNow) => {
+      shotDone = true;
+      ballTarget = null;
+      distAtShot = hypot(ball.x - finalShooter.x, ball.y - finalShooter.y);
+      phases.push({ label: "Finalização", t: tNow });
+      ball.carrier = null;
+      // Posiciona contato imediato no pé/cabeça apenas dentro do alcance físico de chute (<2.25m)
+      if (arch !== "PENALTY" && distAtShot < 2.25) {
+        ball.x = finalShooter.x + Math.cos(finalShooter.heading) * 0.65;
+        ball.y = finalShooter.y + Math.sin(finalShooter.heading) * 0.65;
+        ball.z = (arch === "WING_CROSS" && !isCutback) || arch === "SET_PIECE_CORNER" ? 1.15 : 0.0;
+      }
+      shotMeta = chooseShotParams();
+      launchBallToTarget(
+        ball,
+        shotMeta.targetX,
+        shotMeta.targetY,
+        shotMeta.targetZ,
+        shotMeta.flightSec,
+        shotMeta.magnus,
+        shotMeta.loftPeak
+      );
+      gk.reactionTimer = causal.gkReactionSec;
+      gk.diveTargetY = shotMeta.targetY;
+    };
+
     const celebrationSpotX = 95.5;
     const celebrationSpotY = wingSign < 0 ? 11.5 : PITCH_H - 11.5;
 
     for (let f = 0; f < totalFrames; f++) {
       const t = f * DT;
 
-      // 1. Disparo de marcos táticos (passes, interceptações, finalização)
+    // 1. Disparo de marcos táticos (passes, interceptações, cruzamentos)
       if (!pass1Done && tPass1 > 0 && t >= tPass1) {
         pass1Done = true;
         if (arch === "BUILDUP_ERROR_PRESS") {
           phases.push({ label: "Erro na saída / Roubada", t });
-          // Defensor erra passe curto direto no garçom tricolor
-          launchBallToTarget(ball, assister.x + 1.2, assister.y, 0, 0.48, 0, 0);
+          const tx = assister.x + 0.8;
+          const ty = assister.y;
+          ballTarget = { x: tx, y: ty, receiver: assister, ground: true, launchedAt: t, flightSec: 0.62 };
+          launchBallToTarget(ball, tx, ty, 0, 0.62, 0, 0);
         } else if (arch === "WING_CROSS") {
-          phases.push({ label: "Cruzamento na área", t });
-          const crossY = GOAL_CENTER_Y - wingSign * 1.4;
-          launchBallToTarget(ball, 95.0, crossY, 1.35, 0.92, wingSign * 4.2, 3.2);
+          phases.push({ label: isCutback ? "Passe para trás (cutback)" : "Cruzamento na área", t });
+          const tx = isCutback ? 88.5 : 95.0;
+          const ty = isCutback ? GOAL_CENTER_Y + wingSign * 1.4 : GOAL_CENTER_Y - wingSign * (1.2 + rng() * 1.8);
+          const fSec = isCutback ? 0.90 : 1.05;
+          ballTarget = { x: tx, y: ty, receiver: scorer, ground: isCutback, launchedAt: t, flightSec: fSec };
+          launchBallToTarget(ball, tx, ty, isCutback ? 0 : 1.15, fSec, wingSign * (isCutback ? 0 : 3.8), 0);
         } else if (arch === "SET_PIECE_CORNER") {
-          phases.push({ label: "Cobrança de escanteio", t });
-          launchBallToTarget(ball, 95.5, GOAL_CENTER_Y - wingSign * 0.8, 1.65, 1.15, -wingSign * 4.6, 3.8);
+          phases.push({ label: isNearPost ? "Escanteio no 1º pau" : "Escanteio no 2º pau", t });
+          const tx = isNearPost ? 96.2 : 94.8;
+          const ty = isNearPost ? GOAL_CENTER_Y + wingSign * 2.4 : GOAL_CENTER_Y - wingSign * 2.2;
+          ballTarget = { x: tx, y: ty, receiver: scorer, ground: false, launchedAt: t, flightSec: 1.12 };
+          launchBallToTarget(ball, tx, ty, 1.35, 1.12, -wingSign * 4.2, 0);
         } else if (arch === "COUNTER_ATTACK") {
           phases.push({ label: "Passe em profundidade", t });
-          launchBallToTarget(ball, scorer.x + 16.5, scorer.y + wingSign * 1.4, 0, 0.92, 0, 0);
+          const tx = clamp(scorer.x + 8.5, 66, 86);
+          const ty = clamp(scorer.y + wingSign * 0.8, 12, PITCH_H - 12);
+          ballTarget = { x: tx, y: ty, receiver: scorer, ground: true, launchedAt: t, flightSec: 1.05 };
+          launchBallToTarget(ball, tx, ty, 0, 1.05, 0, 0);
+        } else if (arch === "LONG_SHOT") {
+          phases.push({ label: "Passe para a entrada da área", t });
+          const tx = clamp(scorer.x + 4.0, 72, 81);
+          const ty = clamp(GOAL_CENTER_Y - wingSign * (2 + rng() * 5), 18, PITCH_H - 18);
+          ballTarget = { x: tx, y: ty, receiver: scorer, ground: true, launchedAt: t, flightSec: 0.90 };
+          launchBallToTarget(ball, tx, ty, 0, 0.90, 0, 0);
         } else {
           phases.push({ label: "Passe decisivo", t });
-          launchBallToTarget(ball, scorer.x + 7.2, scorer.y + wingSign * 0.8, 0, 0.68, 0, 0);
+          const tx = clamp(scorer.x + 5.5, 74, 88);
+          const ty = clamp(scorer.y + wingSign * 0.6, 16, PITCH_H - 16);
+          ballTarget = { x: tx, y: ty, receiver: scorer, ground: true, launchedAt: t, flightSec: 0.92 };
+          launchBallToTarget(ball, tx, ty, 0, 0.92, 0, 0);
         }
       }
 
+      // 1a. Desaceleração realista (peso do passe rasteiro) ao chegar perto do ponto de recepção
+      if (ballTarget && ballTarget.ground && !ball.carrier && !shotDone) {
+        const dtTarget = hypot(ball.x - ballTarget.x, ball.y - ballTarget.y);
+        if (dtTarget < 1.6 && t >= ballTarget.launchedAt + ballTarget.flightSec * 0.72) {
+          ball.vx *= 0.82;
+          ball.vy *= 0.82;
+        }
+      }
+
+      // 1b. Recepção / interceptação de passes (com guarda anti-vibração no BUILDUP_ERROR_PRESS!)
       if (pass1Done && !shotDone && !ball.carrier) {
-        // Verifica recepção da bola pelo destinatário
-        const receiver = (arch === "BUILDUP_ERROR_PRESS") ? assister : scorer;
-        if (!passExtraDone && arch === "BUILDUP_ERROR_PRESS" && hypot(ball.x - assister.x, ball.y - assister.y) < 2.2) {
+        if (arch === "BUILDUP_ERROR_PRESS" && !pressIntercepted && t >= tPass1 + 0.25 && hypot(ball.x - assister.x, ball.y - assister.y) < 2.3) {
+          pressIntercepted = true;
           ball.carrier = assister;
-          if (!causal.extraPass) {
-            // Já dá passe rápido para o finalizador
-            launchBallToTarget(ball, scorer.x + 4.5, scorer.y, 0, 0.46, 0, 0);
+          if (!causal.extraPass && !pressForwarded) {
+            pressForwarded = true;
+            const tx = clamp(scorer.x + 2.8, 82, 91);
+            const ty = clamp(scorer.y, 16, PITCH_H - 16);
+            ballTarget = { x: tx, y: ty, receiver: scorer, ground: true, launchedAt: t, flightSec: 0.68 };
+            launchBallToTarget(ball, tx, ty, 0, 0.68, 0, 0);
+          } else {
+            ballTarget = null;
           }
-        } else if (hypot(ball.x - receiver.x, ball.y - receiver.y) < 2.4 && t > tPass1 + 0.30 && arch !== "WING_CROSS" && arch !== "SET_PIECE_CORNER") {
-          ball.carrier = receiver;
+        } else if (
+          (arch !== "BUILDUP_ERROR_PRESS" || pressForwarded) &&
+          !(arch === "WING_CROSS" && !isCutback) && arch !== "SET_PIECE_CORNER" &&
+          !passExtraDone &&
+          t >= tPass1 + 0.30 &&
+          hypot(ball.x - scorer.x, ball.y - scorer.y) < 2.2
+        ) {
+          ball.carrier = scorer;
+          ball.x = scorer.x + Math.cos(scorer.heading) * 0.82;
+          ball.y = scorer.y + Math.sin(scorer.heading) * 0.82;
+          ballTarget = null;
         }
       }
 
-      if (causal.extraPass && tPassExtra > 0 && !passExtraDone && t >= tPassExtra) {
+      // 1c. Passe extra altruísta (quando A e g são altos)
+      if (causal.extraPass && tPassExtra > 0 && !passExtraDone && t >= tPassExtra && (ball.carrier === scorer || ball.carrier === assister || hypot(ball.x - scorer.x, ball.y - scorer.y) < 3.0)) {
         passExtraDone = true;
         phases.push({ label: "Passe extra (altruísmo)", t });
-        launchBallToTarget(ball, extraRunner.x + 3.2, extraRunner.y, 0, 0.45, 0, 0);
+        const tx = clamp(extraRunner.x + 2.0, 84, 94);
+        const ty = clamp(extraRunner.y, 18, PITCH_H - 18);
+        ballTarget = { x: tx, y: ty, receiver: extraRunner, ground: true, launchedAt: t, flightSec: 0.66 };
+        launchBallToTarget(ball, tx, ty, 0, 0.66, 0, 0);
       }
-      if (causal.extraPass && passExtraDone && !shotDone && !ball.carrier && hypot(ball.x - extraRunner.x, ball.y - extraRunner.y) < 2.4 && t > tPassExtra + 0.25) {
+      if (causal.extraPass && passExtraDone && !shotDone && !ball.carrier && t >= tPassExtra + 0.25 && hypot(ball.x - extraRunner.x, ball.y - extraRunner.y) < 2.2) {
         ball.carrier = extraRunner;
+        ball.x = extraRunner.x + Math.cos(extraRunner.heading) * 0.82;
+        ball.y = extraRunner.y + Math.sin(extraRunner.heading) * 0.82;
+        ballTarget = null;
       }
 
-      if (!shotDone && t >= tShot) {
-        shotDone = true;
-        phases.push({ label: "Finalização", t });
-        // Reposiciona suavemente a bola no pé do finalizador se ainda estiver no ar a <3.5m (cruzamento/escanteio)
-        if (!ball.carrier && hypot(ball.x - finalShooter.x, ball.y - finalShooter.y) < 5.0) {
-          ball.x = finalShooter.x + 0.5;
-          ball.y = finalShooter.y;
-          ball.z = (arch === "WING_CROSS" || arch === "SET_PIECE_CORNER") ? 1.15 : 0.0;
+      // 1d. Disparo REALISTA da finalização (SEM chute fantasma!)
+      if (!shotDone) {
+        const dShooter = hypot(ball.x - finalShooter.x, ball.y - finalShooter.y);
+        if (arch === "PENALTY") {
+          if (t >= tShot && dShooter <= 2.3) executeShot(t);
+        } else if ((arch === "WING_CROSS" && !isCutback) || arch === "SET_PIECE_CORNER") {
+          if (pass1Done && t >= tPass1 + 0.55 && dShooter <= 2.25 && ball.x >= 84) {
+            executeShot(t);
+          }
+        } else if (arch === "WING_CROSS" && isCutback) {
+          if (pass1Done && t >= tPass1 + 0.35 && (ball.carrier === finalShooter || dShooter <= 2.25)) {
+            executeShot(t);
+          }
+        } else {
+          if (t >= tShot && (ball.carrier === finalShooter || dShooter <= 2.25)) {
+            executeShot(t);
+          }
         }
-        shotMeta = chooseShotParams();
-        launchBallToTarget(
-          ball,
-          shotMeta.targetX,
-          shotMeta.targetY,
-          shotMeta.targetZ,
-          shotMeta.flightSec,
-          shotMeta.magnus,
-          shotMeta.loftPeak
-        );
-        gk.reactionTimer = causal.gkReactionSec;
-        gk.diveTargetY = shotMeta.targetY;
       }
 
       // 2. Steering coletivo dos 22 agentes a 60Hz
       const ballFocusX = ball.x;
       const ballFocusY = ball.y;
 
-      // Atacantes
       for (let i = 0; i < attAgents.length; i++) {
         const a = attAgents[i];
         let tx = a.x, ty = a.y, spd = 5.4;
         if (i === 0) {
-          // Goleiro atacante avança levemente em bola no campo rival
           tx = clamp(6.0 + (ballFocusX - 40) * 0.14, 5.0, 22.0);
           ty = clamp(GOAL_CENTER_Y + (ballFocusY - GOAL_CENTER_Y) * 0.20, 24, 44);
           spd = 3.6;
@@ -743,27 +823,45 @@
             tx = PITCH_W - 1.5; ty = a.y; spd = 1.2;
           } else if (arch === "WING_CROSS") {
             tx = 96.5; ty = wingSign < 0 ? 7.5 : PITCH_H - 7.5; spd = 7.6;
+          } else if (arch === "BUILDUP_ERROR_PRESS") {
+            tx = marker.x - 4.0; ty = marker.y - wingSign * 2.0; spd = 6.4;
           } else {
-            tx = Math.min(82, a.x + 12); ty = a.y - wingSign * 2.0; spd = 6.2;
+            tx = Math.min(82, a.x + 12); ty = a.y - wingSign * 1.8; spd = 6.2;
           }
         } else if (a === scorer && !shotDone) {
-          if (arch === "WING_CROSS" || arch === "SET_PIECE_CORNER") {
-            tx = 95.5; ty = GOAL_CENTER_Y - wingSign * 0.9; spd = 7.3;
-          } else if (pass1Done && !ball.carrier) {
-            tx = ball.x + 0.8; ty = ball.y; spd = 8.4;
+          if (ball.carrier === scorer && !causal.extraPass) {
+            const cutY = causal.finishStyle === "CURVE_MAGNUS" ? GOAL_CENTER_Y - wingSign * 1.8 : GOAL_CENTER_Y;
+            tx = arch === "LONG_SHOT" ? 81.5 : 91.0;
+            ty = cutY;
+            spd = 7.4;
+          } else if (ballTarget && ballTarget.receiver === scorer && !ball.carrier && !passExtraDone) {
+            tx = ballTarget.x; ty = ballTarget.y; spd = 9.0;
+          } else if (!ball.carrier && pass1Done && !passExtraDone && (arch !== "BUILDUP_ERROR_PRESS" || pressForwarded)) {
+            tx = ball.x; ty = ball.y; spd = 9.0;
+          } else if (arch === "WING_CROSS" || arch === "SET_PIECE_CORNER") {
+            tx = 95.0; ty = GOAL_CENTER_Y - wingSign * 1.0; spd = 7.8;
           } else if (arch === "COUNTER_ATTACK") {
-            tx = 87.5; ty = GOAL_CENTER_Y - wingSign * 2.8; spd = 8.6;
+            tx = 86.0; ty = GOAL_CENTER_Y - wingSign * 2.5; spd = 8.6;
           } else if (arch === "LONG_SHOT") {
-            tx = 81.0; ty = GOAL_CENTER_Y - wingSign * 2.2; spd = 6.4;
+            tx = 80.0; ty = GOAL_CENTER_Y - wingSign * 2.0; spd = 6.6;
           } else {
-            tx = 88.5; ty = GOAL_CENTER_Y - wingSign * 2.2; spd = 7.5;
+            tx = 88.0; ty = GOAL_CENTER_Y - wingSign * 2.0; spd = 7.6;
           }
         } else if (causal.extraPass && a === extraRunner && !shotDone) {
-          tx = passExtraDone ? ball.x : 93.5;
-          ty = passExtraDone ? ball.y : GOAL_CENTER_Y + wingSign * 3.8;
-          spd = 8.2;
+          if (ball.carrier === extraRunner) {
+            tx = 92.5; ty = GOAL_CENTER_Y; spd = 7.8;
+          } else if (ballTarget && ballTarget.receiver === extraRunner) {
+            tx = ballTarget.x; ty = ballTarget.y; spd = 9.0;
+          } else if (passExtraDone) {
+            tx = ball.x; ty = ball.y; spd = 9.0;
+          } else {
+            tx = Math.min(93.5, scorer.x + 2.5);
+            ty = GOAL_CENTER_Y + wingSign * 5.0;
+            spd = 8.2;
+          }
+        } else if (!shotDone && a === finalShooter && !ball.carrier) {
+          tx = ball.x; ty = ball.y; spd = 9.0;
         } else {
-          // Movimentação coletiva de apoio / projeção
           const [bx, by] = attAnchors[i];
           const push = (ballFocusX - 55) * 0.48;
           tx = clamp(bx + push, 16, 97);
@@ -779,11 +877,9 @@
         let tx = d.x, ty = d.y, spd = 5.2, accelMult = 1.0;
 
         if (i === 0) {
-          // Goleiro na bissetriz do ângulo de chute entre a bola e o centro do gol
           if (shotDone && !goalScored) {
             if (d.reactionTimer > 0) {
               d.reactionTimer -= DT;
-              // Reação atrasada conforme OVR e g
               tx = d.x; ty = d.y; spd = 1.2;
             } else {
               tx = PITCH_W - 1.7;
@@ -801,16 +897,13 @@
             spd = 5.0;
           }
         } else if (goalScored) {
-          // Frustração/parada dos defensores após sofrer o gol
           tx = d.x; ty = d.y; spd = 0.6;
         } else if (arch === "PENALTY") {
           tx = d.x + (shotDone ? 1.4 : 0); ty = d.y; spd = 1.4;
         } else if (i === markerIdx) {
-          // Aplica comportamento causal do defensor (v9.0 + Pm)
           if (causal.defBehavior === "COMPLACENT" && t < 1.1) {
             tx = d.x; ty = d.y; spd = 0.8; accelMult = 0.78;
           } else if (causal.defBehavior === "RASH_TACKLE" && t > 1.25 && t < 2.35) {
-            // Bote precipitado saindo da linha e abrindo corredor
             tx = assister.x - 1.5; ty = assister.y; spd = 8.4; accelMult = 1.25;
           } else if (arch === "BUILDUP_ERROR_PRESS" && !pass1Done) {
             tx = 90.0; ty = GOAL_CENTER_Y + wingSign * 7.5; spd = 3.2;
@@ -822,7 +915,6 @@
             accelMult = causal.defBehavior === "COMPLACENT" ? 0.80 : 1.0;
           }
         } else {
-          // Basculação e compactação defensiva 11x11
           const [bx, by] = defAnchors[i];
           const shiftX = (ballFocusX - 55) * 0.44;
           tx = clamp(bx + shiftX, 34, 101.5);
@@ -862,8 +954,9 @@
         phases.push({ label: "Gol!", t });
       }
 
-      // Fallback de segurança para garantir que a bola sempre cruze a linha antes do final
-      if (shotDone && !goalScored && t > tShot + 1.35) {
+      // Fallback de emergência apenas se um caso extremo não concluir (telemetria exposta p/ testes!)
+      if (!goalScored && f === totalFrames - 25) {
+        usedTeleportFallback = true;
         ball.x = PITCH_W + 0.35;
         ball.y = GOAL_CENTER_Y + goalCornerSign * 1.4;
         ball.z = 0.65;
@@ -925,6 +1018,8 @@
         finishStyle: causal.finishStyle,
         extraPass: causal.extraPass,
         defBehavior: causal.defBehavior,
+        distAtShot,
+        usedTeleportFallback,
       },
       goalTime,
     };

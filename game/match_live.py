@@ -78,6 +78,7 @@ def _pick_archetype(
     def_xi: list[list[Any]],
     match_pressure: float,
     force_penalty: bool = False,
+    prev_archetype: str | None = None,
 ) -> str:
     if force_penalty:
         return "PENALTY"
@@ -86,19 +87,20 @@ def _pick_archetype(
         "COUNTER_ATTACK": 18.0,
         "TIKI_TAKA_THROUGH_BALL": 20.0,
         "WING_CROSS": 21.0,
-        "LONG_SHOT": 13.0,
-        "SET_PIECE_CORNER": 12.0,
-        "BUILDUP_ERROR_PRESS": 8.0,
-        "PENALTY": 8.0,
+        "LONG_SHOT": 14.0,
+        "SET_PIECE_CORNER": 13.0,
+        "BUILDUP_ERROR_PRESS": 7.0,
+        "PENALTY": 7.0,
     }
     if style == "posse":
         weights["TIKI_TAKA_THROUGH_BALL"] += 15.0
         weights["WING_CROSS"] += 5.0
-        weights["LONG_SHOT"] += 3.0
+        weights["LONG_SHOT"] += 4.0
     elif style == "pressao_alta":
-        weights["BUILDUP_ERROR_PRESS"] += 14.0
+        weights["BUILDUP_ERROR_PRESS"] += 8.0
         weights["COUNTER_ATTACK"] += 6.0
-        weights["TIKI_TAKA_THROUGH_BALL"] += 4.0
+        weights["TIKI_TAKA_THROUGH_BALL"] += 5.0
+        weights["WING_CROSS"] += 3.0
     elif style in ("transicao_rapida", "contra_ataque"):
         weights["COUNTER_ATTACK"] += 18.0
         weights["WING_CROSS"] += 4.0
@@ -112,7 +114,10 @@ def _pick_archetype(
     def_backs = [p for p in def_xi if p[2] in ("ZAG", "VOL", "LD", "LE")]
     max_def_n = max((p[9] for p in def_backs), default=48)
     if match_pressure >= 0.70 and max_def_n >= 64:
-        weights["BUILDUP_ERROR_PRESS"] += 12.0
+        weights["BUILDUP_ERROR_PRESS"] += 7.0
+
+    if prev_archetype and prev_archetype in weights:
+        weights[prev_archetype] = max(1.0, weights[prev_archetype] * 0.45)
 
     keys = list(weights.keys())
     vals = [max(1.0, weights[k]) for k in keys]
@@ -355,6 +360,7 @@ def simulate_match_minute_by_minute(
     crowd_pulse_by_phase: dict[str, str] = {}
     halftime_brief: dict[str, str] | None = None
     ref_tl_emitted = False
+    last_archetype: str | None = None
 
     # Base de posse territorial vinda do meio-campo e estilo
     mid_sp = float(model.get("mid", 70.0))
@@ -372,12 +378,13 @@ def simulate_match_minute_by_minute(
 
     def _emit_goal(scoring_is_sp: bool, m: int, st: int, force_pen: bool = False, extra_note: str = "") -> dict[str, Any]:
         nonlocal sp_goals, opp_goals, sp_shots, opp_shots, sp_sot, opp_sot, sp_xg, opp_xg
-        nonlocal sp_tilt_left, opp_tilt_left
+        nonlocal sp_tilt_left, opp_tilt_left, last_archetype
 
         att_xi = sp_xi if scoring_is_sp else opp_xi
         def_xi = opp_xi if scoring_is_sp else sp_xi
         att_style = sp_style if scoring_is_sp else opp_style
-        arch = _pick_archetype(rng, att_style, def_xi, match_pressure, force_penalty=force_pen)
+        arch = _pick_archetype(rng, att_style, def_xi, match_pressure, force_penalty=force_pen, prev_archetype=last_archetype)
+        last_archetype = arch
         s_idx, a_idx = _pick_scorer_and_assister_idx(rng, att_xi, arch)
 
         if scoring_is_sp:
