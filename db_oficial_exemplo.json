@@ -1,0 +1,100 @@
+[
+  {
+    "id": "sao_paulo",
+    "display_name": "São Paulo FC",
+    "stadium_name": "Estádio do MorumBIS",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "palmeiras",
+    "display_name": "SE Palmeiras",
+    "stadium_name": "Allianz Parque",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "corinthians",
+    "display_name": "SC Corinthians Paulista",
+    "stadium_name": "Neo Química Arena",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "flamengo",
+    "display_name": "CR Flamengo",
+    "stadium_name": "Maracanã",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "atletico_mg",
+    "display_name": "Clube Atlético Mineiro",
+    "stadium_name": "Arena MRV",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "gremio",
+    "display_name": "Grêmio FBPA",
+    "stadium_name": "Arena do Grêmio",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "internacional",
+    "display_name": "SC Internacional",
+    "stadium_name": "Estádio Beira-Rio",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "botafogo",
+    "display_name": "Botafogo FR",
+    "stadium_name": "Estádio Nilton Santos",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "cruzeiro",
+    "display_name": "Cruzeiro EC",
+    "stadium_name": "Mineirão",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "bahia",
+    "display_name": "EC Bahia",
+    "stadium_name": "Arena Fonte Nova",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "fortaleza",
+    "display_name": "Fortaleza EC",
+    "stadium_name": "Arena Castelão",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "fluminense",
+    "display_name": "Fluminense FC",
+    "stadium_name": "Maracanã",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "vasco_da_gama",
+    "display_name": "CR Vasco da Gama",
+    "stadium_name": "Estádio São Januário",
+    "crest_url": "",
+    "stadium_url": ""
+  },
+  {
+    "id": "santos",
+    "display_name": "Santos FC",
+    "stadium_name": "Vila Belmiro",
+    "crest_url": "",
+    "stadium_url": ""
+  }
+]

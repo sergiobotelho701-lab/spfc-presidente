@@ -829,9 +829,10 @@ function renderMediaCenterBody() {
     return `${subTabs}
       ${renderBulkToolbar("clubs", "Importe pack de escudos (ex.: sao_paulo.png, palmeiras.png) ou ZIP/pasta com config.xml/mapping.json.")}
       <div class="between" style="margin-bottom:8px;gap:8px;padding:8px 10px;background:var(--bg-panel-deep);border:1px solid var(--border-subtle);border-radius:6px;flex-wrap:wrap">
-        <span class="muted" style="font-size:11.5px"><b>DB Extraoficial / Wikipédia:</b> importe um JSON de DB extraoficial (escudo, nome e foto do estádio) ou busque direto na Wikipédia.</span>
+        <span class="muted" style="font-size:11.5px"><b>DB Extraoficial / Wikipédia:</b> crie sua própria DB editando os nomes/estádios abaixo, busque na Wikipédia ou importe/exporte um JSON.</span>
         <div class="flex-row" style="gap:6px">
-          <label class="fm-btn sm good" style="cursor:pointer">Importar DB Extraoficial (.json)<input type="file" accept=".json,application/json" style="display:none" onchange="importUnofficialMediaDBFile(this.files[0])"></label>
+          <button class="fm-btn sm primary" onclick="exportCustomMediaDB()">Exportar Minha DB (.json)</button>
+          <label class="fm-btn sm good" style="cursor:pointer">Importar DB (.json)<input type="file" accept=".json,application/json" style="display:none" onchange="importUnofficialMediaDBFile(this.files[0])"></label>
         </div>
       </div>
       ${renderBulkReportBox("clubs")}
@@ -1054,7 +1055,7 @@ function renderPreMandateHub() {
       <div class="flex-row" style="gap:12px">
         ${renderClubCrest("São Paulo", "lg", false)}
         <div>
-          <div style="font-family:var(--font-disp);font-size:22px;font-weight:800;letter-spacing:0.04em;color:#fff">MANDATO FC <span style="color:var(--red)">v9.6</span></div>
+          <div style="font-family:var(--font-disp);font-size:22px;font-weight:800;letter-spacing:0.04em;color:#fff">MANDATO FC <span style="color:var(--red)">v9.7</span></div>
           <div class="muted" style="font-size:12px">Hub Pré-Mandato • Escolha de Clube • Saves (IndexedDB) • Central de Mídia &amp; DB</div>
         </div>
       </div>
@@ -1135,4 +1136,26 @@ async function importUnofficialMediaDBFile(file) {
   } catch (err) {
     showToast(["Arquivo JSON de DB extraoficial inválido."], true);
   }
+}
+
+function exportCustomMediaDB() {
+  const clubs = getMediaClubList();
+  const out = clubs.map(nm => {
+    const slug = mediaSlug(nm);
+    return {
+      id: slug,
+      display_name: getClubDisplayName(nm),
+      stadium_name: MEDIA_CACHE.assets[`stadium_name:${slug}`]?.value || "",
+      crest_url: MEDIA_CACHE.assets[`club_crest:${slug}`]?.value || "",
+      stadium_url: MEDIA_CACHE.assets[`stadium:${slug}`]?.value || "",
+    };
+  });
+  const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "mandato_fc_db_custom.json";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 200);
+  showToast([`DB personalizada exportada (${out.length} clubes)!`]);
 }

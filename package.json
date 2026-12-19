@@ -1,6 +1,6 @@
 {
   "name": "mandato-fc",
-  "version": "9.6.0",
+  "version": "9.7.0",
   "description": "Mandato FC — Simulador Presidencial de Futebol (Desktop Electron)",
   "main": "electron/main.cjs",
   "private": true,
