@@ -20,7 +20,7 @@ from . import (
 )
 
 
-SAVE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "saves")
+SAVE_DIR = os.environ.get("SPFC_SAVE_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "saves")
 SAVE_FILE = os.path.join(SAVE_DIR, "save_spfc.json")
 
 DEFAULT_HOME_SLOTS = [
@@ -301,8 +301,10 @@ def add_news(state: dict, cat: str, text: str) -> None:
 
 def save_game(state: dict) -> None:
     os.makedirs(SAVE_DIR, exist_ok=True)
-    with open(SAVE_FILE, "w", encoding="utf-8") as f:
+    tmp_file = SAVE_FILE + ".tmp"
+    with open(tmp_file, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_file, SAVE_FILE)
 
 
 def load_game() -> dict | None:
@@ -312,7 +314,7 @@ def load_game() -> dict | None:
         with open(SAVE_FILE, "r", encoding="utf-8") as f:
             st = json.load(f)
         if (
-            st.get("schema_version") not in (5, 6, 7, 8)
+            st.get("schema_version") not in (5, 6, 7, 8, 9)
             or "dre_ytd" not in st.get("finance", {})
             or "clubs" not in st.get("football", {})
             or "relevancia_nacional" not in st.get("commercial", {})

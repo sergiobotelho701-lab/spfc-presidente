@@ -5,3 +5,8 @@ saves/*.json
 .venv/
 venv/
 .DS_Store
+node_modules/
+dist/
+dist-electron/
+build-runtime/
+.cache/

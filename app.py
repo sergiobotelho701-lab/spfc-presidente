@@ -1,4 +1,17 @@
-"""Servidor web local (Flask) v9.3 para o simulador Presidente Tricolor — SPFC."""
+"""Servidor web local (Flask) v9.5 para o simulador Presidente Tricolor — SPFC."""
+
+import logging
+import os
+import sys
+
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 from flask import Flask, jsonify, render_template, request
 from game import (
@@ -6,7 +19,11 @@ from game import (
     infrastructure, politics, psychometrics, refereeing, scout_system, statute, torcida,
 )
 
-app = Flask(__name__)
+app = Flask(
+    __name__,
+    template_folder=os.path.join(BASE_DIR, "templates"),
+    static_folder=os.path.join(BASE_DIR, "static"),
+)
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 
 
@@ -387,6 +404,15 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/api/health", methods=["GET"])
+def api_health():
+    return jsonify({
+        "ok": True,
+        "version": "9.5",
+        "desktop": os.environ.get("SPFC_DESKTOP") == "1",
+    })
+
+
 @app.route("/api/state", methods=["GET"])
 def api_state():
     return jsonify(_build_view_payload(STATE))
@@ -608,5 +634,13 @@ def api_action():
 
 
 if __name__ == "__main__":
-    print("=== PRESIDENTE TRICOLOR v9.3 — http://127.0.0.1:5000 ===", flush=True)
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    port = int(os.environ.get("SPFC_PORT", "5000"))
+    is_desktop = os.environ.get("SPFC_DESKTOP") == "1"
+    host = "127.0.0.1" if is_desktop else os.environ.get("SPFC_HOST", "0.0.0.0")
+    if is_desktop:
+        import flask.cli
+        flask.cli.show_server_banner = lambda *a, **kw: None
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    else:
+        print(f"=== PRESIDENTE TRICOLOR v9.5 — http://127.0.0.1:{port} ===", flush=True)
+    app.run(host=host, port=port, debug=False, use_reloader=False, threaded=True)

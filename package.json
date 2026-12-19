@@ -1,0 +1,86 @@
+{
+  "name": "spfc-presidente",
+  "version": "9.5.0",
+  "description": "Presidente Tricolor — Simulador Presidencial do São Paulo FC (Desktop Electron)",
+  "main": "electron/main.cjs",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/run_dev_server.mjs",
+    "build": "node scripts/build_desktop_assets.mjs",
+    "prepare:win-python": "node scripts/prepare_win_python.mjs",
+    "electron:dev": "electron . --dev",
+    "electron:build": "npm run build && npm run prepare:win-python && electron-builder --win portable nsis --x64",
+    "electron:build:linux": "npm run build && electron-builder --linux dir --x64"
+  },
+  "build": {
+    "appId": "br.com.spfc.presidentetricolor",
+    "productName": "Presidente Tricolor",
+    "asar": true,
+    "directories": {
+      "output": "dist-electron",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "dist/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "build-runtime/backend",
+          "to": "backend"
+        },
+        {
+          "from": "build-runtime/python-win",
+          "to": "python-win"
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "${productName} ${version} Portable.${ext}"
+    },
+    "nsis": {
+      "artifactName": "${productName} Setup ${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Presidente Tricolor"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": [
+        "dir"
+      ],
+      "category": "Game",
+      "extraResources": [
+        {
+          "from": "build-runtime/backend",
+          "to": "backend"
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

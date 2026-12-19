@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
-title Presidente Tricolor - SPFC (v9.3)
+title Presidente Tricolor - SPFC (v9.5)
 cd /d "%~dp0"
 
 echo ========================================================
-echo   PRESIDENTE TRICOLOR - SAO PAULO FC (v9.3)
+echo   PRESIDENTE TRICOLOR - SAO PAULO FC (v9.5)
 echo ========================================================
 echo.
 

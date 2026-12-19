@@ -329,7 +329,7 @@ async function exportSaveJSON(saveId = null) {
   if (!stateObj) return;
   const payload = {
     app: "Presidente Tricolor",
-    version: "9.3",
+    version: "9.5",
     exported_at: new Date().toISOString(),
     state: stateObj,
   };
@@ -970,7 +970,7 @@ function renderPreMandateHub() {
         </div>
       </div>
       <div class="between mt12" style="padding-top:12px;border-top:1px solid var(--border-subtle)">
-        <span class="muted" style="font-size:12px">Inicia em 04/01/2027 sob o Estatuto do SPFC, pirâmide Séries A–D e motor v9.3.</span>
+        <span class="muted" style="font-size:12px">Inicia em 04/01/2027 sob o Estatuto do SPFC, pirâmide Séries A–D e motor v9.5.</span>
         <button class="fm-btn primary" onclick="onHubStartNewGame()">Empossar Chapa &amp; Iniciar Mandato →</button>
       </div>`;
   } else if (HUB_ACTIVE_TAB === "saves") {
@@ -1015,7 +1015,7 @@ function renderPreMandateHub() {
       <div class="flex-row" style="gap:12px">
         ${renderClubCrest("São Paulo", "lg", false)}
         <div>
-          <div style="font-family:var(--font-disp);font-size:22px;font-weight:800;letter-spacing:0.04em;color:#fff">PRESIDENTE TRICOLOR <span style="color:var(--red)">v9.3</span></div>
+          <div style="font-family:var(--font-disp);font-size:22px;font-weight:800;letter-spacing:0.04em;color:#fff">PRESIDENTE TRICOLOR <span style="color:var(--red)">v9.5</span></div>
           <div class="muted" style="font-size:12px">Hub Pré-Mandato • Gestão de Saves (IndexedDB) • Central de Mídia &amp; Packs</div>
         </div>
       </div>
