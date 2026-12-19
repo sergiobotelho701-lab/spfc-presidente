@@ -1521,7 +1521,9 @@ function renderAll() {
     sbMor.textContent = `${avgMor}%`;
   }
 
-  // Atualiza escudo customizado + avatar do Presidente na topbar
+  // Atualiza escudo customizado + avatar do Presidente na topbar e nome na sidebar
+  const sbClubName = document.querySelector(".sb-club-name");
+  if (sbClubName) sbClubName.textContent = getClubDisplayName("São Paulo");
   const crestEl = document.getElementById("tb-club-crest");
   if (crestEl) crestEl.innerHTML = renderClubCrest("São Paulo", "md", false);
   const presEl = document.getElementById("tb-pres-avatar");
@@ -2620,14 +2622,14 @@ function buildParliamentSVG(councilors, factions, opts = {}) {
 
   return `<svg class="parl-svg" ${opts.forceMode ? "" : 'data-dl="dl-hemiciclo"'} viewBox="0 0 620 315" xmlns="http://www.w3.org/2000/svg">
     ${dots}
-    <!-- Escudo SPFC estilizado no centro da base -->
+    <!-- Escudo central estilizado -->
     <g transform="translate(287, 198)">
       <rect width="46" height="46" rx="5" fill="#0f0d0f" stroke="#f5f5f5" stroke-width="2"/>
       <rect x="2" y="2" width="42" height="14" fill="#111"/>
-      <text x="23" y="12.5" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="800" font-family="Barlow Condensed, sans-serif">SPFC</text>
-      <rect x="2" y="16" width="16" height="28" fill="#d91e2a"/>
-      <rect x="18" y="16" width="10" height="28" fill="#ffffff"/>
-      <rect x="28" y="16" width="16" height="28" fill="#000000"/>
+      <text x="23" y="12.5" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="800" font-family="Barlow Condensed, sans-serif">${typeof getClubAbbr === "function" ? getClubAbbr("São Paulo") : "MFC"}</text>
+      <rect x="2" y="16" width="16" height="28" fill="var(--club-stripe-1)"/>
+      <rect x="18" y="16" width="10" height="28" fill="var(--club-stripe-2)"/>
+      <rect x="28" y="16" width="16" height="28" fill="var(--club-stripe-3)"/>
     </g>
     <text x="310" y="264" text-anchor="middle" fill="#9e969d" font-size="11.5" font-weight="600">total</text>
     <text x="310" y="284" text-anchor="middle" fill="#ffffff" font-size="17" font-weight="800" font-family="Barlow Condensed, sans-serif">${councilors.length} CONSELHEIROS</text>

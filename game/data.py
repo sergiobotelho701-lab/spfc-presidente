@@ -6,8 +6,8 @@ START_DATE = "2027-01-04"
 FIRST_SEASON = 2027
 ENCARGOS = 1.35
 
-PRESIDENT_DEFAULT = "Marcelo Portugal Gouvêa"
-VICE_DEFAULT = "Eduardo Alfano Vieira"
+PRESIDENT_DEFAULT = "Henrique Alvarenga"
+VICE_DEFAULT = "Paulo Cesar Mendonça"
 
 MESA = {
     "presidente": "Fábio Castello Branco Mariz de Oliveira",
