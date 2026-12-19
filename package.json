@@ -9,7 +9,7 @@
     "build": "node scripts/build_desktop_assets.mjs",
     "prepare:win-python": "node scripts/prepare_win_python.mjs",
     "electron:dev": "electron . --dev",
-    "electron:build": "npm run build && npm run prepare:win-python && electron-builder --win portable nsis --x64",
+    "electron:build": "npm run build && npm run prepare:win-python && electron-builder --win portable nsis --x64 --publish never",
     "electron:build:linux": "npm run build && electron-builder --linux dir --x64"
   },
   "build": {
