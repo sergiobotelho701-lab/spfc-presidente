@@ -229,9 +229,12 @@ def start_coach_negotiation(state: dict, coach_name: str) -> tuple[bool, str]:
                 f"projeto consolidado do {club} (estabilidade {stability}/100)."
             )
 
-    # Monta exigências concretas de negociação
+    # Monta exigências concretas de negociação (inclui rigor salarial de g alto e dureza de A baixo)
     employed_mult = 1.24 if club else 1.0
-    salary_asked = round(cand["salary"] * employed_mult * random.uniform(0.96, 1.08), 2)
+    c_tr = cand.get("traits") or {}
+    g_mult = 1.12 if int(c_tr.get("g", 65)) >= 76 else (0.96 if int(c_tr.get("g", 65)) <= 48 else 1.0)
+    a_mult = 1.06 if int(c_tr.get("A", 52)) <= 38 else (0.96 if int(c_tr.get("A", 52)) >= 78 else 1.0)
+    salary_asked = round(cand["salary"] * employed_mult * g_mult * a_mult * random.uniform(0.96, 1.08), 2)
     years_asked = 2 if cand["tatica"] >= 77 else random.choice([1, 2])
     if cand["tatica"] >= 82:
         years_asked = random.choice([2, 3])

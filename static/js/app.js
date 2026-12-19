@@ -410,6 +410,43 @@ function clubLink(name, extraCls = "") {
 }
 let BR_DIV = "serie_a";
 let CONT_TOURNAMENT = "auto";
+let CONT_GROUP_FILTER = "all";
+let SD_GROUP_FILTER = "all";
+const MARKED_READ_IDS = new Set();
+
+function setContGroupFilter(v) { CONT_GROUP_FILTER = v || "all"; renderAll(); }
+function setSdGroupFilter(v) { SD_GROUP_FILTER = v || "all"; renderAll(); }
+
+function _syncInboxBadgeDOM() {
+  const badge = document.getElementById("sb-inbox-badge");
+  if (!badge || !DATA) return;
+  const muted = new Set((DATA.state?.ui_prefs?.inbox_muted) || []);
+  const cnt = (DATA.state?.messages || []).filter(m => !m.read && !muted.has(m.sender_type)).length;
+  DATA.computed.unread_visible_messages = cnt;
+  if (cnt > 0) {
+    badge.textContent = String(cnt);
+    badge.style.display = "inline-flex";
+  } else {
+    badge.textContent = "0";
+    badge.style.display = "none";
+  }
+}
+
+function _markMsgReadImmediate(idNum) {
+  if (!DATA || !idNum) return;
+  const msg = (DATA.state?.messages || []).find(m => Number(m.id) === Number(idNum));
+  if (!msg || msg.read) return;
+  msg.read = true;
+  _syncInboxBadgeDOM();
+  if (MARKED_READ_IDS.has(Number(idNum))) return;
+  MARKED_READ_IDS.add(Number(idNum));
+  api("/api/action", { kind: "mark_message_read", msg_id: Number(idNum) }).then(res => {
+    if (res && res.data) {
+      DATA = res.data;
+      _syncInboxBadgeDOM();
+    }
+  }).catch(() => {});
+}
 let LAST_PRESS_SHOWN_ID = null;
 let PRESS_ANSWERS = [];
 
@@ -1208,6 +1245,7 @@ function openPlayerModal(playerId) {
       <div class="dm-kpi-box"><span>Intangível</span><b>${p.cotia ? "R$ 0 (Cotia)" : fmtM(p.book_value || 0)}</b></div>
     </div>
     ${p.unhappy_reason ? `<div class="alert-strip warn" style="margin-bottom:10px"><div><b>Atenção no Vestiário:</b> ${esc(p.unhappy_reason)}</div></div>` : ""}
+    ${typeof renderPersonalityCard === "function" ? renderPersonalityCard(getPersonalityProfile("players", p.id), "pl_" + p.id, { compact: true }) : ""}
 
     <div class="fm-panel" style="margin-bottom:10px">
       <div class="fm-panel-hdr"><span class="fm-panel-title">Controles Gerenciais &amp; Disciplina</span></div>
@@ -1271,6 +1309,7 @@ function openCoachNegModal() {
       <button class="icon-close" onclick="sendAction('cancel_coach_negotiation',{})">✕</button>
     </div>
 
+    ${typeof renderPersonalityCard === "function" ? renderPersonalityCard(getPersonalityProfile("coach_market", neg.coach_name), "coach_neg", { compact: true }) : ""}
     <div class="cab-exec-header FUTEBOL" style="margin-bottom:12px">
       <div class="muted" style="font-size:10.5px;text-transform:uppercase;font-weight:700">Resposta do Treinador / Staff</div>
       <p class="cab-exec-briefing">"${esc(neg.coach_reply)}"</p>
@@ -2258,13 +2297,7 @@ function selectInboxItem(itemKey) {
   INBOX_SELECTED_ID = itemKey;
   if (String(itemKey).startsWith("msg_")) {
     const idNum = Number(String(itemKey).slice(4));
-    const msg = (DATA?.state?.messages || []).find(m => m.id === idNum);
-    if (msg && !msg.read) {
-      msg.read = true;
-      api("/api/action", { kind: "mark_message_read", msg_id: idNum }).then(res => {
-        if (res && res.data) { DATA = res.data; renderAll(); }
-      });
-    }
+    _markMsgReadImmediate(idNum);
   }
   renderAll();
 }
@@ -2395,7 +2428,13 @@ function viewInbox(sub) {
   });
 
   let activeItem = items.find(x => x.key === INBOX_SELECTED_ID) || items.find(x => x.unread) || items[0] || null;
-  if (activeItem) INBOX_SELECTED_ID = activeItem.key;
+  if (activeItem) {
+    INBOX_SELECTED_ID = activeItem.key;
+    if (activeItem.kind === "message" && activeItem.unread) {
+      _markMsgReadImmediate(activeItem.raw.id);
+      activeItem.unread = false;
+    }
+  }
 
   const muteCategories = [
     ["dm", "Relatórios mensais do DM"],
@@ -2471,7 +2510,7 @@ function viewInbox(sub) {
       <div class="fm-panel-hdr">
         <span class="fm-panel-title">Caixa de Entrada (${items.length})${unreadVis ? ` • <span style="color:#60a5fa">${unreadVis} nova(s)</span>` : ""}</span>
         <div class="flex-row" style="gap:5px">
-          ${unreadVis ? `<button class="fm-btn sm" onclick="sendAction('mark_all_messages_read',{})" title="Marcar todas como lidas">✓ Lidas</button>` : ""}
+          ${unreadVis ? `<button class="fm-btn sm primary" onclick="sendAction('mark_all_messages_read',{})" title="Marcar todas as mensagens como lidas">✓ Marcar todas como lidas</button>` : ""}
           <button class="fm-btn sm ${INBOX_SHOW_PREFS ? "primary" : ""}" onclick="toggleInboxPrefs()" title="Preferências de Notificação (Silenciar Categorias)">⚙</button>
         </div>
       </div>
@@ -2680,7 +2719,7 @@ function viewConselho(sub) {
                   <td class="num">${m.age}</td>
                   <td><span class="tag-pill ${m.type === "vitalicio" ? "warn" : "blue"}">${m.type === "vitalicio" ? "Vitalício" : "Eleito"}</span></td>
                   <td><span class="party-dot" style="background:${facMap[m.faction]?.color || "#888"}"></span>${esc(facMap[m.faction]?.name || m.faction)}</td>
-                  <td class="muted">${esc(m.role)}</td>
+                  <td class="muted">${esc(m.role)}${typeof renderPersonalityBadge === "function" ? ` <div style="margin-top:2px">${renderPersonalityBadge(getPersonalityProfile("councilors", m.id))}</div>` : ""}</td>
                   <td class="num"><b>${m.support}%</b></td>
                   <td>${m.last_vote ? `<span class="tag-pill ${m.last_vote === "Sim" ? "good" : m.last_vote === "Não" ? "bad" : ""}">${m.last_vote}</span>` : "—"}</td>
                 </tr>
@@ -2745,7 +2784,7 @@ function viewConselho(sub) {
                 const seats = f.seats_e + f.seats_v;
                 const pct = ((seats / Math.max(1, all.length)) * 100).toFixed(1);
                 return `<tr>
-                  <td><span class="party-dot" style="background:${f.color}"></span><b>${esc(f.name)}</b></td>
+                  <td><span class="party-dot" style="background:${f.color}"></span><b>${esc(f.name)}</b>${typeof renderPersonalityBadge === "function" ? `<div style="margin-top:2px">${renderPersonalityBadge(getPersonalityProfile("factions", f.id))}</div>` : ""}</td>
                   <td class="muted">${esc(f.spectrum || "")}</td>
                   <td class="num muted">${f.seats_e} / ${f.seats_v}</td>
                   <td class="num"><b>${seats}</b></td>
@@ -2784,6 +2823,7 @@ function viewConselho(sub) {
                 <div class="factor-row"><span>Apoio à Presidência</span><b class="num">${selC.support}%</b></div>
                 <div class="factor-row"><span>Último Voto Nominal</span><b>${selC.last_vote || "Nenhuma votação"}</b></div>
               </div>
+              ${typeof renderPersonalityCard === "function" ? renderPersonalityCard(getPersonalityProfile("councilors", selC.id), "col_" + selC.id, { compact: true }) : ""}
             ` : ""}
           </div>
         </div>
@@ -2847,7 +2887,7 @@ function viewPoderes(sub) {
               <thead><tr><th>Pasta</th><th>Profissional</th><th>Perfil</th><th>Nível</th><th>Salário</th><th></th></tr></thead>
               <tbody>
                 ${pol.executives.map(e => `
-                  <tr><td>${esc(roles[e.role] || e.role)}</td><td><b>${esc(e.name)}</b></td><td><span class="tag-pill blue">${esc(profLbl[e.perfil] || e.perfil || "Técnico")}</span></td><td class="num"><b>${e.skill}</b></td><td class="num">R$ ${(e.salary * 1000).toFixed(0)}k</td>
+                  <tr><td>${esc(roles[e.role] || e.role)}</td><td><b>${esc(e.name)}</b>${typeof renderPersonalityBadge === "function" ? `<div style="margin-top:2px">${renderPersonalityBadge(getPersonalityProfile("executives", e.name))}</div>` : ""}</td><td><span class="tag-pill blue">${esc(profLbl[e.perfil] || e.perfil || "Técnico")}</span></td><td class="num"><b>${e.skill}</b></td><td class="num">R$ ${(e.salary * 1000).toFixed(0)}k</td>
                   <td><button class="fm-btn sm" onclick="sendAction('fire_exec',{role:'${e.role}'})">Dispensar</button></td></tr>
                 `).join("")}
               </tbody>
@@ -2861,7 +2901,7 @@ function viewPoderes(sub) {
               <thead><tr><th>Profissional / Pasta</th><th>Perfil</th><th>Nível</th><th>Salário</th><th></th></tr></thead>
               <tbody>
                 ${pol.exec_candidates.map(ec => `
-                  <tr><td><b>${esc(ec.name)}</b><div class="muted">${esc(roles[ec.role] || ec.role)}</div></td><td><span class="tag-pill">${esc(profLbl[ec.perfil] || ec.perfil || "Técnico")}</span></td><td class="num"><b>${ec.skill}</b></td><td class="num">R$ ${(ec.salary * 1000).toFixed(0)}k</td>
+                  <tr><td><b>${esc(ec.name)}</b><div class="muted">${esc(roles[ec.role] || ec.role)}</div>${typeof renderPersonalityBadge === "function" ? `<div style="margin-top:2px">${renderPersonalityBadge(getPersonalityProfile("exec_candidates", ec.name))}</div>` : ""}</td><td><span class="tag-pill">${esc(profLbl[ec.perfil] || ec.perfil || "Técnico")}</span></td><td class="num"><b>${ec.skill}</b></td><td class="num">R$ ${(ec.salary * 1000).toFixed(0)}k</td>
                   <td><button class="fm-btn sm primary" onclick="sendAction('hire_exec',{name:'${escAttr(ec.name)}'})">Submeter ao CA</button></td></tr>
                 `).join("")}
               </tbody>
@@ -2870,6 +2910,12 @@ function viewPoderes(sub) {
         </div>
       </div>
 
+      ${pol.executives.length && typeof renderPersonalityCard === "function" ? `<div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Perfil e Comportamento — Executivos Contratados</span></div>
+        <div class="fm-panel-body fm-grid-2" style="gap:10px">
+          ${pol.executives.map(e => `<div><div style="font-size:12px;font-weight:700;margin-bottom:2px">${esc(e.name)} <span class="muted">(${esc(roles[e.role] || e.role)})</span></div>${renderPersonalityCard(getPersonalityProfile("executives", e.name), "ex_" + e.role, { compact: true })}</div>`).join("")}
+        </div>
+      </div>` : ""}
       <div class="fm-panel">
         <div class="fm-panel-hdr">
           <span class="fm-panel-title">Despachos &amp; Interações Ativas da Diretoria Executiva (${execMsgs.length})</span>
@@ -2920,25 +2966,76 @@ function viewPoderes(sub) {
     </div>`;
   }
 
-  // CA + Comunicações dos Poderes
+  // CA exclusivo (sem Hemiciclo!) — Membros, Alinhamento vs. Rigor, Pautas em Análise e Histórico
+  const caHistory = (pol.vote_log || []).filter(v => {
+    const og = String(v.orgao || "").toLowerCase();
+    return og.includes("administra") || og === "ca";
+  }).slice(0, 8);
+  const caAgendas = [];
+  if (c.ca_cur_indep < c.ca_req_indep) {
+    caAgendas.push({ tag: "URGENTE", tone: "warn", title: `Vacância no CA (${c.ca_cur_indep}/${c.ca_req_indep} independentes)`, desc: "Art. 100 exige indicação de conselheiros independentes." });
+  }
+  if (s.finance?.budget_window?.open) {
+    caAgendas.push({ tag: "ORÇAMENTO", tone: "blue", title: `Orçamento Anual ${s.season + 1} em análise`, desc: "Parecer prévio do CA obrigatório antes de ir ao CD." });
+  }
+  if (!pol.executives.some(e => e.role === "futebol")) {
+    caAgendas.push({ tag: "EXECUTIVA", tone: "warn", title: "Diretoria de Futebol vaga", desc: "Submeta candidato na sub-aba Diretoria Executiva (Art. 106 'r')." });
+  }
+  (s.commercial?.pending_offers || []).filter(o => o.needs_cd).forEach(o => {
+    caAgendas.push({ tag: "COMERCIAL", tone: "info", title: `Contrato ${o.brand} — ${o.spot_label}`, desc: `Total ${fmtM(o.total_value)} (${o.years}a) exige aval prévio do CA.` });
+  });
   return `<div class="fm-grid-2">
-    <div class="fm-panel">
-      <div class="fm-panel-hdr">
-        <span class="fm-panel-title">Conselho de Administração (${pol.ca_members.length} membros — Arts. 99–106)</span>
-        <span class="tag-pill ${c.ca_cur_indep < c.ca_req_indep ? "warn" : "good"}">Indep.: ${c.ca_cur_indep}/${c.ca_req_indep}</span>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="fm-panel">
+        <div class="fm-panel-hdr">
+          <span class="fm-panel-title">Conselho de Administração (${pol.ca_members.length} membros — Arts. 99–106)</span>
+          <span class="tag-pill ${c.ca_cur_indep < c.ca_req_indep ? "warn" : "good"}">Indep.: ${c.ca_cur_indep}/${c.ca_req_indep}</span>
+        </div>
+        <div class="fm-panel-body tight">
+          <div style="padding:8px 12px" class="muted">Colegiado executivo (distinto do Hemiciclo de 260 cadeiras). Delibera orçamento, executivos, empréstimos, obras e contratos relevantes.</div>
+          <table class="fm-table">
+            <thead><tr><th>Conselheiro &amp; Perfil</th><th>Origem</th><th>Alinhamento</th><th>Rigor</th></tr></thead>
+            <tbody>
+              ${pol.ca_members.map(m => `<tr>
+                <td><b>${esc(m.name)}</b>${typeof renderPersonalityBadge === "function" ? `<div style="margin-top:2px">${renderPersonalityBadge(getPersonalityProfile("ca_members", m.name))}</div>` : ""}</td>
+                <td><span class="tag-pill">${esc(m.origem)}</span></td>
+                <td style="min-width:95px"><div class="between" style="font-size:10.5px"><span class="muted">Alinh.</span><b class="num">${m.alinhamento}</b></div><div class="fm-bar" style="height:5px;margin-top:2px"><i class="${m.alinhamento >= 65 ? "good" : m.alinhamento >= 45 ? "blue" : "warn"}" style="width:${m.alinhamento}%"></i></div></td>
+                <td style="min-width:95px"><div class="between" style="font-size:10.5px"><span class="muted">Rigor</span><b class="num">${m.rigor}</b></div><div class="fm-bar" style="height:5px;margin-top:2px"><i class="${m.rigor >= 75 ? "warn" : "blue"}" style="width:${m.rigor}%"></i></div></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
       </div>
-      <div class="fm-panel-body tight">
-        <div style="padding:8px 12px" class="muted">O CA vota parecer do orçamento anual, contratações da Diretoria Executiva, empréstimos, renegociações, obras e contratos relevantes.</div>
-        <table class="fm-table">
-          <thead><tr><th>Conselheiro</th><th>Origem</th><th>Alinh.</th><th>Rigor</th></tr></thead>
-          <tbody>
-            ${pol.ca_members.map(m => `<tr><td><b>${esc(m.name)}</b></td><td><span class="tag-pill">${esc(m.origem)}</span></td><td class="num">${m.alinhamento}</td><td class="num">${m.rigor}</td></tr>`).join("")}
-          </tbody>
-        </table>
+
+      <div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Histórico de Deliberações do CA (${caHistory.length})</span></div>
+        <div class="fm-panel-body tight">
+          ${caHistory.length ? `<table class="fm-table">
+            <thead><tr><th>Data</th><th>Pauta</th><th>Placar</th><th>Status</th></tr></thead>
+            <tbody>
+              ${caHistory.map(v => `<tr>
+                <td class="num muted">${fmtDateBR(v.date)}</td>
+                <td>${esc(v.title)}</td>
+                <td class="num"><b>${v.yes} × ${v.no}</b></td>
+                <td><span class="tag-pill ${v.approved ? "good" : "bad"}">${v.approved ? "Aprovado" : "Rejeitado"}</span></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>` : `<div style="padding:12px" class="muted">Nenhuma deliberação formal registrada pelo Conselho de Administração até o momento.</div>`}
+        </div>
       </div>
     </div>
 
     <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="fm-panel">
+        <div class="fm-panel-hdr"><span class="fm-panel-title">Pautas em Análise pelo CA (${caAgendas.length})</span></div>
+        <div class="fm-panel-body">
+          ${caAgendas.length ? caAgendas.map(a => `<div class="budget-row" style="margin-bottom:6px">
+            <div class="flex-row" style="gap:6px"><span class="tag-pill ${a.tone}">${esc(a.tag)}</span><b>${esc(a.title)}</b></div>
+            <div class="budget-effect">${esc(a.desc)}</div>
+          </div>`).join("") : `<div class="muted">Nenhuma pauta pendente no CA agora.</div>`}
+        </div>
+      </div>
+
       <div class="fm-panel" data-dl="dl-ca-indep">
         <div class="fm-panel-hdr"><span class="fm-panel-title">Indicar Conselheiros Independentes (Art. 100)</span></div>
         <div class="fm-panel-body">
@@ -2950,7 +3047,7 @@ function viewPoderes(sub) {
               </div>
               <div class="budget-effect">${esc(ic.perfil)} • R$ ${(ic.remuneracao * 1000).toFixed(0)}k/mês</div>
             </div>
-          `).join("") : `<div class="muted">Todas as ${c.ca_req_indep} vagas independentes do CA estão preenchidas. Os conselheiros participarão das votações e enviarão comunicações estratégicas periodicamente.</div>`}
+          `).join("") : `<div class="muted">Todas as ${c.ca_req_indep} vagas independentes do CA estão preenchidas.</div>`}
         </div>
       </div>
 
@@ -3766,7 +3863,31 @@ function viewFinancas(sub) {
 
       <div class="fm-grid-2 mt12">
         <div class="fm-panel">
-          <div class="fm-panel-hdr"><span class="fm-panel-title">Detalhes &amp; Prospecção de Propriedades</span></div>
+          ${(() => {
+            const pUsed = Number(com.monthly_prospections_used || 0);
+            const pCap = Number(com.monthly_prospections_cap || 3);
+            const pendPros = com.pending_prospections || [];
+            const cdMap = com.spot_cooldowns || {};
+            const _daysLeft = (iso) => {
+              if (!iso) return 0;
+              const d = Math.round((new Date(iso + "T00:00:00") - new Date(s.date + "T00:00:00")) / 86400000);
+              return d > 0 ? d : 0;
+            };
+            const _spotBtn = (sp, stopProp, fullLbl) => {
+              if (sp.sponsor) return "";
+              const sk = `${sp.category}:${sp.id}`;
+              const pp = pendPros.find(x => x.key === sk);
+              if (pp) return `<button class="fm-btn sm" disabled>Em prospecção (${pp.days_left}d)</button>`;
+              const cd = _daysLeft(cdMap[sk]);
+              if (cd > 0) return `<button class="fm-btn sm" disabled title="Espera comercial após última abordagem">Aguarde ${cd}d</button>`;
+              if (pUsed >= pCap) return `<button class="fm-btn sm" disabled title="Limite mensal atingido">Limite ${pUsed}/${pCap}</button>`;
+              return `<button class="fm-btn sm primary" onclick="${stopProp ? "event.stopPropagation();" : ""}sendAction('prospect_commercial',{category:'${sp.category}',spot_id:'${sp.id}'})">${fullLbl ? "Prospectar Oferta" : "Prospectar"}</button>`;
+            };
+            return `
+          <div class="fm-panel-hdr">
+            <span class="fm-panel-title">Detalhes &amp; Prospecção de Propriedades</span>
+            <span class="tag-pill ${pUsed >= pCap ? "warn" : "blue"}">Prospecções no mês: ${pUsed}/${pCap}</span>
+          </div>
           <div class="fm-panel-body tight">
             ${selSp ? `<div style="padding:10px 12px;background:var(--bg-panel-deep);border-bottom:1px solid var(--border)">
               <div class="between">
@@ -3774,8 +3895,8 @@ function viewFinancas(sub) {
                 ${selSp.sponsor ? `<span class="tag-pill good">VENDIDO até ${selSp.end_year}</span>` : `<span class="tag-pill warn">LIVRE</span>`}
               </div>
               <div class="between mt10">
-                <span class="muted">${selSp.sponsor ? `Parceiro: <b>${esc(selSp.sponsor)}</b> • ${fmtM(selSp.annual_value)}/ano` : `Teto (RC 100): ${fmtM(selSp.base_val)} • Est. no RC atual (${rc.rc.toFixed(1)}): ~<b>${fmtM(selSp.base_val * Math.pow(rc.rc / 100, 1.15))}/ano</b>`}</span>
-                ${!selSp.sponsor ? `<button class="fm-btn primary sm" onclick="sendAction('prospect_commercial',{category:'${selSp.category}',spot_id:'${selSp.id}'})">Prospectar Oferta</button>` : ""}
+                <span class="muted">${selSp.sponsor ? `Parceiro: <b>${esc(selSp.sponsor)}</b> • ${fmtM(selSp.annual_value)}/ano` : `Teto (RC 100): ${fmtM(selSp.base_val)} • Est. no RC atual (${rc.rc.toFixed(1)}): ~<b>${fmtM(selSp.base_val * Math.pow(rc.rc / 100, 1.15))}/ano</b> • Retorno em 3–6d`}</span>
+                ${_spotBtn(selSp, false, true)}
               </div>
             </div>` : ""}
             <table class="fm-table">
@@ -3788,12 +3909,13 @@ function viewFinancas(sub) {
                     <td>${sp.sponsor ? esc(sp.sponsor) : `<span class="tag-pill warn">Livre</span>`}</td>
                     <td class="num"><b>${sp.sponsor ? fmtM(sp.annual_value) : "—"}</b></td>
                     <td class="num">${sp.end_year ? `até ${sp.end_year}` : "—"}</td>
-                    <td>${!sp.sponsor ? `<button class="fm-btn sm primary" onclick="event.stopPropagation();sendAction('prospect_commercial',{category:'${sp.category}',spot_id:'${sp.id}'})">Prospectar</button>` : ""}</td>
+                    <td>${_spotBtn(sp, true, false)}</td>
                   </tr>
                 `).join("")}
               </tbody>
             </table>
-          </div>
+          </div>`;
+          })()}
         </div>
 
         <div style="display:flex;flex-direction:column;gap:12px">
@@ -4839,6 +4961,7 @@ function viewTecnico(sub) {
                     <span class="tag-pill">${cm.preferred_formation}</span>
                     <span class="tag-pill">${esc(DATA.catalog.styles[cm.preferred_style]?.label || cm.preferred_style)}</span>
                     <span class="tag-pill ${pTone}">${pTag}</span>
+                    ${typeof renderPersonalityBadge === "function" ? renderPersonalityBadge(getPersonalityProfile("coach_market", cm.name)) : ""}
                     <span class="tag-pill">Rep. ${rep}</span>
                     <span class="tag-pill">Sal. est. ${fmtSalary(cm.salary * 1000)}</span>
                     ${emp ? `<span class="tag-pill bad">Multa ${fmtM(cm.release_clause || 0)}</span>` : ""}
@@ -4950,6 +5073,7 @@ function viewTecnico(sub) {
                 <span><span class="tag-pill ${cs.tone}">${esc(cs.label)}</span> <b class="num" style="margin-left:4px">${cs.satisfaction}/100</b></span>
               </div>
               <div class="fm-bar" style="height:6px;margin:4px 0 8px"><i class="${cs.tone === "good" ? "good" : cs.tone === "blue" ? "blue" : cs.tone === "warn" ? "warn" : ""}" style="width:${cs.satisfaction}%"></i></div>
+              ${typeof renderPersonalityCard === "function" ? renderPersonalityCard(getPersonalityProfile("coach"), "coach_cur", { compact: true }) : ""}
 
               ${trustedPlayers.length ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-subtle)">
                 <div class="muted" style="font-size:11px;margin-bottom:5px"><b>★ Peças de Confiança (${trustedPlayers.length})</b>:</div>
@@ -5017,18 +5141,26 @@ function renderBracket(bracket, stageOrder) {
 
 function renderContinentalView(viewObj, yearLabel, topBar) {
   if (!viewObj) return `${topBar}<div class="fm-panel"><div class="fm-panel-body muted">Competição indisponível para esta temporada.</div></div>`;
-  const gEntries = Object.entries(viewObj.group_tables || {});
+  const allEntries = Object.entries(viewObj.group_tables || {});
+  const validFilter = CONT_GROUP_FILTER !== "all" && allEntries.some(([k]) => k === CONT_GROUP_FILTER) ? CONT_GROUP_FILTER : "all";
+  const gEntries = validFilter === "all" ? allEntries : allEntries.filter(([k]) => k === validFilter);
   const isSingle = gEntries.length <= 1;
   return `${topBar}
     <div class="fm-panel" style="margin-bottom:12px">
-      <div class="fm-panel-hdr">
-        <span class="fm-panel-title">${esc(viewObj.name)} ${yearLabel} ${viewObj.spfc_participating ? "• São Paulo em Disputa" : "• Consulta Paralela"}</span>
-        ${viewObj.champion ? `<span class="tag-pill good">Campeão: ${esc(viewObj.champion)}</span>` : `<span class="tag-pill ${viewObj.spfc_participating ? "blue" : ""}">${viewObj.spfc_participating ? "Top 2 às Oitavas" : "Simulação Ativa"}</span>`}
+      <div class="fm-panel-hdr" style="flex-wrap:wrap;gap:8px">
+        <span class="fm-panel-title">${esc(viewObj.name)} ${yearLabel} — ${allEntries.length} Grupos ${viewObj.spfc_participating ? "• São Paulo em Disputa" : "• Consulta Paralela"}</span>
+        <div class="flex-row" style="gap:8px">
+          ${allEntries.length > 1 ? `<select onchange="setContGroupFilter(this.value)" title="Filtrar grupo">
+            <option value="all" ${validFilter === "all" ? "selected" : ""}>Todos os Grupos (${allEntries.length})</option>
+            ${allEntries.map(([gn]) => `<option value="${escAttr(gn)}" ${validFilter === gn ? "selected" : ""}>${esc(gn)}</option>`).join("")}
+          </select>` : ""}
+          ${viewObj.champion ? `<span class="tag-pill good">Campeão: ${esc(viewObj.champion)}</span>` : `<span class="tag-pill ${viewObj.spfc_participating ? "blue" : ""}">${viewObj.spfc_participating ? "Top 2 às Oitavas" : "Simulação Ativa"}</span>`}
+        </div>
       </div>
       <div class="fm-panel-body ${isSingle ? "tight" : "fm-grid-2"}">
         ${gEntries.map(([gname, gtbl]) => `
           <div class="${isSingle ? "" : "fm-panel"}" style="${isSingle ? "" : "margin:0"}">
-            ${!isSingle ? `<div class="fm-panel-hdr"><span class="fm-panel-title">${esc(gname)}</span></div>` : ""}
+            ${!isSingle ? `<div class="fm-panel-hdr"><span class="fm-panel-title">${esc(gname)}${viewObj.spfc_participating && gname === (viewObj.spfc_group_name || "Grupo A") ? ` <span class="tag-pill blue" style="margin-left:5px">SPFC</span>` : ""}</span></div>` : ""}
             <table class="fm-table">
               <thead><tr><th>#</th><th>Clube</th><th>J</th><th>V</th><th>E</th><th>D</th><th>SG</th><th>Pts</th></tr></thead>
               <tbody>${gtbl.map((r, i) => `<tr class="${r.team === "São Paulo" ? "row-spfc" : i < 2 ? "zone-lib" : ""}"><td>${i + 1}º</td><td>${clubLink(r.team)}</td><td>${r.j}</td><td>${r.v}</td><td>${r.e}</td><td>${r.d}</td><td>${r.gp - r.gc}</td><td><b>${r.pts}</b></td></tr>`).join("")}</tbody>
@@ -5152,11 +5284,11 @@ function viewCompeticoes(sub) {
       const isPrim = (arch.continental.name === "Libertadores") === wantLib;
       const obj = isPrim ? {
         name: arch.continental.name, spfc_participating: true,
-        group_tables: { "Grupo do São Paulo": arch.continental.group_table || [] },
+        group_tables: arch.continental.group_tables || { "Grupo A": arch.continental.group_table || [] },
         bracket: arch.continental.bracket, champion: arch.continental.champion,
       } : (arch.continental_secondary ? {
         name: arch.continental_secondary.name, spfc_participating: false,
-        group_tables: arch.continental_secondary.groups || {},
+        group_tables: arch.continental_secondary.group_tables || arch.continental_secondary.groups || {},
         bracket: arch.continental_secondary.bracket, champion: arch.continental_secondary.champion,
       } : null);
       return renderContinentalView(obj, yearLbl, topBar);
@@ -5230,16 +5362,25 @@ function viewCompeticoes(sub) {
 
   if (BR_DIV === "serie_d") {
     const groups = arch ? (arch.serie_d?.groups || {}) : (c.serie_d_groups || {});
+    const sdEntriesAll = Object.entries(groups);
+    const sdValid = SD_GROUP_FILTER !== "all" && sdEntriesAll.some(([k]) => k === SD_GROUP_FILTER) ? SD_GROUP_FILTER : "all";
+    const sdEntries = sdValid === "all" ? sdEntriesAll : sdEntriesAll.filter(([k]) => k === sdValid);
     const brk = arch ? (arch.serie_d?.bracket || {}) : (comps.serie_d?.bracket || {});
     const champ = arch ? arch.serie_d?.champion : comps.serie_d?.champion;
     return `${topBar}
       <div class="fm-panel" style="margin-bottom:12px">
-        <div class="fm-panel-hdr">
-          <span class="fm-panel-title">Brasileirão Série D (${yearLbl}) — Grupos Regionais</span>
-          ${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : `<span class="muted">Top 4 ao Mata-Mata • Semifinalistas sobem à Série C</span>`}
+        <div class="fm-panel-hdr" style="flex-wrap:wrap;gap:8px">
+          <span class="fm-panel-title">Brasileirão Série D (${yearLbl}) — ${sdEntriesAll.length} Grupos Regionais</span>
+          <div class="flex-row" style="gap:8px">
+            ${sdEntriesAll.length > 1 ? `<select onchange="setSdGroupFilter(this.value)" title="Filtrar grupo da Série D">
+              <option value="all" ${sdValid === "all" ? "selected" : ""}>Todos os Grupos (${sdEntriesAll.length})</option>
+              ${sdEntriesAll.map(([gn]) => `<option value="${escAttr(gn)}" ${sdValid === gn ? "selected" : ""}>${esc(gn)}</option>`).join("")}
+            </select>` : ""}
+            ${champ ? `<span class="tag-pill good">Campeão: ${esc(champ)}</span>` : `<span class="muted">Top 4 ao Mata-Mata • Semifinalistas sobem à Série C</span>`}
+          </div>
         </div>
-        <div class="fm-panel-body fm-grid-2">
-          ${Object.entries(groups).map(([gname, gtbl]) => `
+        <div class="fm-panel-body ${sdEntries.length <= 1 ? "tight" : "fm-grid-2"}">
+          ${sdEntries.map(([gname, gtbl]) => `
             <div class="fm-panel" style="margin:0">
               <div class="fm-panel-hdr"><span class="fm-panel-title">${esc(gname)}</span></div>
               <table class="fm-table">
@@ -5432,6 +5573,7 @@ function viewMercado(sub) {
                     <span class="tag-pill warn">${esc(persLbls[m.personality] || m.personality)}</span>
                   </div>
                   <div class="muted" style="font-size:11px">${esc(m.bio)}</div>
+                  ${typeof renderPersonalityCard === "function" ? renderPersonalityCard(getPersonalityProfile("scout_staff", m.id || m.name), "ss_" + (m.id || m.name), { compact: true }) : ""}
                 </div>
                 <div class="between mt10">
                   <span class="num muted">R$ ${(m.salary * 1000).toFixed(0)}k/mês</span>
@@ -5454,7 +5596,7 @@ function viewMercado(sub) {
                   <td><b>${esc(cd.name)}</b><div class="muted" style="font-size:11px">${esc(cd.bio)}</div></td>
                   <td><span class="tag-pill blue">${esc(roleLbls[cd.role] || cd.role)}</span></td>
                   <td class="muted">${esc(specLbls[cd.specialty] || cd.specialty)}</td>
-                  <td><span class="tag-pill warn">${esc(persLbls[cd.personality] || cd.personality)}</span></td>
+                  <td><span class="tag-pill warn">${esc(persLbls[cd.personality] || cd.personality)}</span>${typeof renderPersonalityBadge === "function" ? `<div style="margin-top:2px">${renderPersonalityBadge(getPersonalityProfile("scout_candidates", cd.id || cd.name))}</div>` : ""}</td>
                   <td class="num"><b>${cd.skill}</b></td>
                   <td class="num">R$ ${(cd.salary * 1000).toFixed(0)}k</td>
                   <td><button class="fm-btn sm primary" onclick="sendAction('hire_scout_member',{member_id:'${cd.id}'})">${cd.role === "chefe" ? "Trocar Coord." : "Contratar"}</button></td>
@@ -5480,7 +5622,7 @@ function viewMercado(sub) {
       : "";
     return `
     <tr>
-      <td><b>${esc(m.name)}</b> ${m.generational_gem ? `<span class="gem-pill">★ Talento Raro</span>` : ""}${compBadge}</td>
+      <td><b>${esc(m.name)}</b> ${m.generational_gem ? `<span class="gem-pill">★ Talento Raro</span>` : ""}${typeof renderPersonalityBadge === "function" ? `<div style="margin-top:2px">${renderPersonalityBadge(getPersonalityProfile("scout_targets", m.id || m.name))}</div>` : ""}${compBadge}</td>
       <td class="muted">${m.club === "Livre no mercado" ? `<span class="tag-pill good">Livre</span>` : esc(m.club)}</td>
       <td><span class="tag-pill">${m.pos}</span></td>
       <td class="num">${m.age}</td>

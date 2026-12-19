@@ -337,12 +337,20 @@ SULAMERICANA_POOL = {
     "LDU (EQU)": 72, "Barcelona SC (EQU)": 70, "Universitario (PER)": 68, "Alianza Lima (PER)": 67,
     "Atlético Nacional (COL)": 71, "Millonarios (COL)": 68, "Peñarol (URU)": 70, "Nacional (URU)": 71,
     "Bolívar (BOL)": 66, "Always Ready (BOL)": 62, "Defensor (URU)": 65, "Huracán (ARG)": 68,
+    "Defensa y Justicia (ARG)": 70, "Argentinos Juniors (ARG)": 71, "Belgrano (ARG)": 68,
+    "Guaraní (PAR)": 66, "América de Cali (COL)": 69, "Independiente Medellín (COL)": 68,
+    "Sporting Cristal (PER)": 67, "Universidad Católica (CHI)": 68, "Danubio (URU)": 65,
+    "Emelec (EQU)": 67, "The Strongest (BOL)": 66, "Caracas (VEN)": 61,
 }
 LIBERTADORES_POOL = {
     "River Plate (ARG)": 80, "Boca Juniors (ARG)": 78, "Estudiantes (ARG)": 75, "Vélez (ARG)": 74,
     "Racing (ARG)": 75, "Peñarol (URU)": 72, "Nacional (URU)": 72, "Olimpia (PAR)": 71,
     "Libertad (PAR)": 71, "LDU (EQU)": 73, "Independiente del Valle (EQU)": 75, "Colo-Colo (CHI)": 71,
     "Atlético Nacional (COL)": 72, "Junior (COL)": 70, "Bolívar (BOL)": 67, "Universitario (PER)": 68,
+    "Talleres (ARG)": 73, "Rosario Central (ARG)": 72, "Cerro Porteño (PAR)": 71, "Barcelona SC (EQU)": 70,
+    "El Nacional (EQU)": 67, "Millonarios (COL)": 69, "Santa Fe (COL)": 69, "Universidad de Chile": 70,
+    "Palestino (CHI)": 67, "Alianza Lima (PER)": 67, "Sporting Cristal (PER)": 68, "The Strongest (BOL)": 66,
+    "Liverpool (URU)": 66, "Deportivo Táchira (VEN)": 62, "Carabobo (VEN)": 60, "Melgar (PER)": 66,
 }
 RIVAIS = {"Palmeiras", "Corinthians", "Santos"}
 

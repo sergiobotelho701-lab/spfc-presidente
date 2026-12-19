@@ -388,9 +388,72 @@ def commercial_monthly_revenues(state: dict) -> dict:
     }
 
 
+def ensure_commercial_v93(state: dict) -> dict:
+    com = state.setdefault("commercial", {})
+    com.setdefault("spot_cooldowns", {})
+    com.setdefault("pending_prospections", [])
+    com.setdefault("monthly_prospections_used", 0)
+    com.setdefault("monthly_prospections_cap", 3)
+    com.setdefault("next_prospection_id", 1)
+    return com
+
+
+def reset_monthly_prospections(state: dict) -> None:
+    com = ensure_commercial_v93(state)
+    com["monthly_prospections_used"] = 0
+
+
+def start_spot_prospection(state: dict, category: str, spot_id: str | None = None) -> tuple[dict | None, str | None]:
+    """Inicia prospecção comercial assíncrona (3–6 dias, cooldown 20d por espaço, limite 3/mês)."""
+    com = ensure_commercial_v93(state)
+    spots = com["shirt_spots"] if category == "shirt" else com["stadium_spots"]
+    free_spots = [s for s in spots if not s["sponsor"]]
+    target = next((s for s in free_spots if s["id"] == spot_id), None) if spot_id else (random.choice(free_spots) if free_spots else None)
+    if not target:
+        return None, "Este espaço já está ocupado."
+
+    skey = f"{category}:{target['id']}"
+    if any(o["category"] == category and o["spot_id"] == target["id"] for o in com.get("pending_offers", [])):
+        return None, "Já existe uma proposta aguardando resposta para este espaço."
+    if any(p["key"] == skey for p in com["pending_prospections"]):
+        return None, f"Já existe uma prospecção em andamento para {target['label']}."
+
+    from datetime import date as _date
+    cur_d = _date.fromisoformat(state["date"])
+    cd_until = com["spot_cooldowns"].get(skey)
+    if cd_until:
+        try:
+            rem = (_date.fromisoformat(cd_until) - cur_d).days
+        except ValueError:
+            rem = 0
+        if rem > 0:
+            return None, f"Espaço em espera comercial por mais {rem} dia(s) após a última abordagem."
+
+    used = int(com.get("monthly_prospections_used", 0))
+    cap = int(com.get("monthly_prospections_cap", 3))
+    if used >= cap:
+        return None, f"Limite mensal de prospecções atingido ({used}/{cap}). Aguarde a virada do mês."
+
+    pid = int(com.get("next_prospection_id", 1))
+    com["next_prospection_id"] = pid + 1
+    days_wait = random.randint(3, 6)
+    item = {
+        "id": pid,
+        "key": skey,
+        "category": category,
+        "spot_id": target["id"],
+        "spot_label": target["label"],
+        "started_date": state["date"],
+        "days_left": days_wait,
+    }
+    com["pending_prospections"].append(item)
+    com["monthly_prospections_used"] = used + 1
+    return item, None
+
+
 def generate_spot_offer(state: dict, category: str, spot_id: str | None = None, manual: bool = False) -> tuple[dict | None, str | None]:
     """Gera uma proposta comercial precificada pela fórmula exata V_contrato = V_base*(RC/100)^1.15*ε."""
-    com = state["commercial"]
+    com = ensure_commercial_v93(state)
     spots = com["shirt_spots"] if category == "shirt" else com["stadium_spots"]
     free_spots = [s for s in spots if not s["sponsor"]]
     if spot_id:
@@ -404,7 +467,6 @@ def generate_spot_offer(state: dict, category: str, spot_id: str | None = None, 
         return None, "Já existe uma proposta aguardando resposta para este espaço."
 
     rating = evaluate_commercial_rating(state)
-    # Baixa Confiança dificulta até a prospecção ativa no mercado
     if manual and rating["confianca"] < 35.0:
         accept_prob = 0.25 + (rating["confianca"] / 100.0) * 1.4
         if random.random() > accept_prob:
@@ -443,9 +505,11 @@ def generate_spot_offer(state: dict, category: str, spot_id: str | None = None, 
 
 
 def tick_commercial_offers_daily(state: dict) -> list[str]:
-    """Decrementa o prazo diário das propostas comerciais pendentes e expira as vencidas."""
+    """Decrementa prazos de propostas e resolve prospecções comerciais assíncronas (probabilísticas)."""
+    from datetime import date as _date, timedelta as _td
+    com = ensure_commercial_v93(state)
     kept, expired_msgs = [], []
-    for o in state["commercial"].get("pending_offers", []):
+    for o in com.get("pending_offers", []):
         dl = int(o.get("days_left", 14)) - 1
         if dl <= 0:
             expired_msgs.append(
@@ -454,7 +518,49 @@ def tick_commercial_offers_daily(state: dict) -> list[str]:
         else:
             o["days_left"] = dl
             kept.append(o)
-    state["commercial"]["pending_offers"] = kept
+    com["pending_offers"] = kept
+
+    # Limpa cooldowns vencidos
+    cur_d = _date.fromisoformat(state["date"])
+    com["spot_cooldowns"] = {
+        k: v for k, v in (com.get("spot_cooldowns") or {}).items()
+        if v > state["date"]
+    }
+
+    # Resolve prospecções assíncronas
+    rating = evaluate_commercial_rating(state)
+    month = cur_d.month
+    season_bonus = 0.08 if month in (1, 2, 7, 12) else (-0.05 if month in (5, 10, 11) else 0.0)
+    rc_norm = float(rating["rc"]) / 100.0
+    conf_norm = float(rating["confianca"]) / 100.0
+    success_prob = max(0.18, min(0.86, 0.22 + 0.42 * rc_norm + 0.24 * conf_norm + season_bonus))
+
+    pending_p = []
+    for p in com.get("pending_prospections", []):
+        dl = int(p.get("days_left", 1)) - 1
+        if dl > 0:
+            p["days_left"] = dl
+            pending_p.append(p)
+            continue
+        # Aplica cooldown de 20 dias após resposta (sucesso ou recusa)
+        com["spot_cooldowns"][p["key"]] = (cur_d + _td(days=20)).isoformat()
+        if random.random() < success_prob:
+            off, err = generate_spot_offer(state, p["category"], p["spot_id"], manual=False)
+            if off:
+                expired_msgs.append(
+                    f"__OFFER_OK__:{off['id']}:Prospecção bem-sucedida ({p['spot_label']}): {off['brand']} enviou oferta de "
+                    f"R$ {off['annual_value']:.1f} mi/ano por {off['years']} ano(s) (RC {rating['rc']:.1f})."
+                )
+            else:
+                expired_msgs.append(
+                    f"__OFFER_FAIL__:{p['spot_label']}:A prospecção por {p['spot_label']} foi encerrada sem proposta ({err or 'sem interesse no momento'})."
+                )
+        else:
+            expired_msgs.append(
+                f"__OFFER_FAIL__:{p['spot_label']}:Nenhuma marca aceitou avançar nas condições atuais para {p['spot_label']} "
+                f"(RC {rating['rc']:.1f} • Confiança {rating['confianca']:.0f}). Espaço em espera por 20 dias."
+            )
+    com["pending_prospections"] = pending_p
     return expired_msgs
 
 

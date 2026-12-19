@@ -58,7 +58,26 @@ def ensure_v8_compat(state: dict) -> dict:
     ui_prefs.setdefault("matchday_speed", "4x")
     social_feed.ensure_social_feed(state)
     torcida.ensure_torcida_v82(state)
+    commercial.ensure_commercial_v93(state)
     psychometrics.ensure_psychometrics_v9(state)
+    # Saneia elencos rivais legados (remove nomes reais cruzados ou duplicados entre clubes)
+    fb_c = state.get("football", {}).get("clubs") or {}
+    if fb_c:
+        seen_rival_names: set[str] = set()
+        custom_map = state.get("football", {}).get("custom_rival_squads") or {}
+        for cname, cobj in fb_c.items():
+            if cname in custom_map and isinstance(custom_map[cname], list):
+                cobj["custom_squad"] = custom_map[cname]
+            kps = cobj.get("key_players") or []
+            if not kps:
+                continue
+            crng = __import__("random").Random(sum(ord(ch) for ch in cname) * 31 + 2093)
+            for kp in kps:
+                nk = psychometrics._norm_name_key(kp.get("name", ""))
+                if not nk or nk in psychometrics.BLOCKED_REAL_PLAYER_NAMES or nk in seen_rival_names:
+                    kp["name"] = psychometrics.generate_coherent_rival_name(crng, seen_rival_names)
+                else:
+                    seen_rival_names.add(nk)
 
     # Garante perfis nos executivos contratados e candidatos
     exec_prof_map = {e["name"]: e.get("perfil", "tecnico") for e in ([data.EXEC_PENDING] + data.EXEC_INITIAL + data.EXEC_CANDIDATES)}
@@ -473,8 +492,37 @@ def advance_next(state: dict) -> dict:
 
         # 0. Prazos diários: ofertas comerciais, ofertas de venda e fila de Gabinete
         for em in commercial.tick_commercial_offers_daily(state):
-            log_msgs.append(em)
-            add_news(state, "Comercial", em)
+            if em.startswith("__OFFER_OK__:"):
+                parts = em.split(":", 2)
+                txt = parts[2] if len(parts) > 2 else em
+                log_msgs.append(txt)
+                add_news(state, "Comercial", txt)
+                mid = state.get("next_msg_id", 1); state["next_msg_id"] = mid + 1
+                state.setdefault("messages", []).insert(0, {
+                    "id": mid, "date": state["date"], "read": False, "status": "informativa",
+                    "reply_note": None, "sender_type": "executivo", "sender_name": "Diretoria Comercial",
+                    "sender_role": "Comercial & Marketing", "tone": "elogio",
+                    "subject": "Nova proposta de patrocínio recebida", "body": txt, "choices": [],
+                })
+                state["messages"] = state["messages"][:40]
+                stop = True
+            elif em.startswith("__OFFER_FAIL__:"):
+                parts = em.split(":", 2)
+                lbl = parts[1] if len(parts) > 1 else "Propriedade"
+                txt = parts[2] if len(parts) > 2 else em
+                log_msgs.append(txt)
+                add_news(state, "Comercial", txt)
+                mid = state.get("next_msg_id", 1); state["next_msg_id"] = mid + 1
+                state.setdefault("messages", []).insert(0, {
+                    "id": mid, "date": state["date"], "read": False, "status": "informativa",
+                    "reply_note": None, "sender_type": "executivo", "sender_name": "Diretoria Comercial",
+                    "sender_role": "Comercial & Marketing", "tone": "alerta",
+                    "subject": f"Prospecção sem avanços ({lbl})", "body": txt, "choices": [],
+                })
+                state["messages"] = state["messages"][:40]
+            else:
+                log_msgs.append(em)
+                add_news(state, "Comercial", em)
         for tm in football.tick_transfer_offers_daily(state):
             log_msgs.append(tm)
             add_news(state, "Mercado", tm)
@@ -606,7 +654,8 @@ def advance_next(state: dict) -> dict:
             # Atualiza todos os clubes adversários (Séries A/B/C/D + continentais)
             football.update_opponents_monthly(state)
 
-            # Propostas comerciais mensais via Rating Comercial
+            # Propostas comerciais mensais via Rating Comercial + reset do limite de prospecção
+            commercial.reset_monthly_prospections(state)
             new_offers = commercial.generate_monthly_commercial_offers(state)
             for off_c in new_offers:
                 cm = (
@@ -1208,14 +1257,55 @@ def action_set_extra_amort(state: dict, monthly_val: float) -> tuple[bool, str]:
 
 
 def action_prospect_commercial(state: dict, category: str, spot_id: str) -> tuple[bool, str]:
-    off, err = commercial.generate_spot_offer(state, category, spot_id, manual=True)
-    if not off:
-        return False, err or "Este espaço já está ocupado ou já possui uma proposta aguardando resposta."
+    item, err = commercial.start_spot_prospection(state, category, spot_id)
+    if not item:
+        return False, err or "Não foi possível iniciar a prospecção para este espaço agora."
+    com = commercial.ensure_commercial_v93(state)
+    used = com.get("monthly_prospections_used", 0)
+    cap = com.get("monthly_prospections_cap", 3)
     msg = (
-        f"Prospecção concluída (RC {off.get('rc_at_offer', 0):.1f}): {off['brand']} enviou oferta de "
-        f"R$ {off['annual_value']:.1f} mi/ano ({off['years']} anos — total R$ {off['total_value']:.1f} mi) por {off['spot_label']}!"
+        f"Prospecção iniciada para {item['spot_label']}! Retorno previsto em {item['days_left']} dia(s) na Caixa de Entrada "
+        f"(prospecções no mês: {used}/{cap})."
     )
     add_news(state, "Comercial", msg); save_game(state)
+    return True, msg
+
+
+def action_import_rival_squads(state: dict, squads_payload: dict) -> tuple[bool, str]:
+    """Importa elencos customizados de clubes rivais (JSON {clube: [{name,pos,ovr,age?}]})."""
+    if not isinstance(squads_payload, dict) or not squads_payload:
+        return False, "JSON inválido: esperado objeto { 'Nome do Clube': [ { name, pos, ovr, age } ] }."
+    fb = state.setdefault("football", {})
+    custom_map = fb.setdefault("custom_rival_squads", {})
+    clubs = fb.setdefault("clubs", {})
+    imported_clubs = 0
+    imported_players = 0
+    valid_pos = {"GOL", "ZAG", "LD", "LE", "VOL", "MEI", "ATA"}
+    for club_name, plist in squads_payload.items():
+        if not isinstance(plist, list) or not plist or club_name == "São Paulo":
+            continue
+        cleaned = []
+        for row in plist[:28]:
+            if not isinstance(row, dict) or not row.get("name"):
+                continue
+            pos = str(row.get("pos", "MEI")).upper()
+            if pos not in valid_pos:
+                pos = "MEI"
+            ovr = max(45, min(92, int(row.get("ovr", 70))))
+            age = max(16, min(42, int(row.get("age", 25))))
+            cleaned.append({"name": str(row["name"]).strip()[:40], "pos": pos, "ovr": ovr, "age": age})
+        if cleaned:
+            custom_map[club_name] = cleaned
+            cobj = clubs.get(club_name)
+            if cobj:
+                cobj["custom_squad"] = cleaned
+                cobj["key_players"] = cleaned[:6]
+            imported_clubs += 1
+            imported_players += len(cleaned)
+    if imported_clubs == 0:
+        return False, "Nenhum clube válido encontrado no JSON."
+    msg = f"Elencos rivais importados: {imported_clubs} clube(s) e {imported_players} atleta(s) atualizados."
+    add_news(state, "Dados", msg); save_game(state)
     return True, msg
 
 

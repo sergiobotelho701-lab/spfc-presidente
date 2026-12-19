@@ -367,7 +367,7 @@ def _team_strength(name: str) -> int:
     return 65
 
 
-def _build_opponent_club(name: str, base_ovr: int, seed_offset: int = 0) -> dict:
+def _build_opponent_club(name: str, base_ovr: int, seed_offset: int = 0, used_names: set[str] | None = None) -> dict:
     rng = random.Random(sum(ord(ch) for ch in name) * 31 + seed_offset + 2027)
     style = data.TEAM_STYLES.get(name)
     if not style:
@@ -377,8 +377,9 @@ def _build_opponent_club(name: str, base_ovr: int, seed_offset: int = 0) -> dict
     delay_m = 1 if (fin_h <= 46 and rng.random() < 0.40) else 0
     key_positions = ["ATA", "MEI", "ZAG", "VOL", "GOL"]
     key_players = []
+    local_used = used_names if used_names is not None else set()
     for kpos in key_positions[:4]:
-        pname = f"{rng.choice(data.FIRST_NAMES)} {rng.choice(data.LAST_NAMES)}"
+        pname = psychometrics.generate_coherent_rival_name(rng, local_used)
         povr = int(_clamp(base_ovr + rng.randint(-2, 5), 52, 88))
         key_players.append({"name": pname, "pos": kpos, "ovr": povr, "age": rng.randint(20, 33)})
     return {
@@ -405,6 +406,7 @@ def _build_opponent_club(name: str, base_ovr: int, seed_offset: int = 0) -> dict
 def create_opponent_clubs() -> dict:
     """Cria a estrutura simétrica para todos os clubes da Pirâmide Nacional (A/B/C/D), Paulistão e Continentais."""
     clubs = {}
+    used_names: set[str] = set()
     for pool in (
         data.SERIE_A, data.SERIE_B, data.SERIE_C, data.SERIE_D,
         data.REGIONAL_ASCENDING_POOL, data.PAULISTAO,
@@ -412,7 +414,7 @@ def create_opponent_clubs() -> dict:
     ):
         for name, ovr in pool.items():
             if name != "São Paulo" and name not in clubs:
-                clubs[name] = _build_opponent_club(name, ovr)
+                clubs[name] = _build_opponent_club(name, ovr, used_names=used_names)
     return clubs
 
 
@@ -756,22 +758,49 @@ def create_season_competitions(
     cdb_r1_pairs = [(cdb_32[i], cdb_32[i + 1]) for i in range(0, 32, 2)]
     cdb_stages = ["3ª Fase", "Oitavas de Final", "Quartas de Final", "Semifinal", "Final"]
 
-    # 4. Continental do São Paulo (Libertadores OU Sul-Americana) + Continental Paralela (ambas simultâneas!)
+    # 4. Continental do São Paulo — 8 grupos completos A–H (32 clubes!) + Continental Paralela completa
     cont_pool = data.LIBERTADORES_POOL if continental == "Libertadores" else data.SULAMERICANA_POOL
-    cont_all = list(cont_pool.keys())
-    random.shuffle(cont_all)
-    group_teams = ["São Paulo"] + cont_all[:3]
-    group_table = {t: _make_table_row(t) for t in group_teams}
-    g_turno = _round_robin_pairs(group_teams, 3)
-    g_ret = [[(a, h) for (h, a) in r] for r in g_turno]
-    g_all = g_turno + g_ret
+    cont_ext = list(cont_pool.keys())
+    random.shuffle(cont_ext)
+    sa_others = [t for t in sa_map.keys() if t != "São Paulo"]
+    br_cont = sa_others[:5] if continental == "Libertadores" else sa_others[5:10]
+    all32_cont = ["São Paulo"] + list(dict.fromkeys(br_cont + cont_ext))
+    if len(all32_cont) < 32:
+        fb_pool = list((data.SULAMERICANA_POOL if continental == "Libertadores" else data.LIBERTADORES_POOL).keys())
+        for c in fb_pool + sa_others:
+            if c not in all32_cont:
+                all32_cont.append(c)
+            if len(all32_cont) >= 32:
+                break
+    all32_cont = all32_cont[:32]
+    rest31 = all32_cont[1:]
+    random.shuffle(rest31)
+    all32_cont = ["São Paulo"] + rest31
+    cont_groups = {}
+    cont_group_names = [f"Grupo {ch}" for ch in "ABCDEFGH"]
+    spfc_group_name = "Grupo A"
+    round_all_matches = [[] for _ in range(6)]
+    spfc_round_pairs = [[] for _ in range(6)]
+    for gi, gn in enumerate(cont_group_names):
+        gt = all32_cont[gi * 4:(gi + 1) * 4]
+        cont_groups[gn] = {t: _make_table_row(t) for t in gt}
+        gt_t1 = _round_robin_pairs(gt, 3)
+        gt_t2 = [[(a, h) for (h, a) in r] for r in gt_t1]
+        for r_idx, r_pairs in enumerate(gt_t1 + gt_t2):
+            for h, a in r_pairs:
+                round_all_matches[r_idx].append((gn, h, a))
+            if gn == spfc_group_name:
+                spfc_round_pairs[r_idx] = list(r_pairs)
+    group_table = cont_groups[spfc_group_name]  # alias direto para o grupo do SPFC (compatibilidade)
     cont_group_sched = []
-    for idx, pairs in enumerate(g_all):
-        sp_pair = next(((h, a) for h, a in pairs if "São Paulo" in (h, a)), None)
+    for idx in range(6):
+        pairs = spfc_round_pairs[idx]
+        sp_pair = next(((h, a) for h, a in pairs if "São Paulo" in (h, a)), pairs[0])
         opp = sp_pair[1] if sp_pair[0] == "São Paulo" else sp_pair[0]
         home = sp_pair[0] == "São Paulo"
         cont_group_sched.append({
             "round": idx + 1, "date": dates["cont_group"][idx], "pairs": pairs,
+            "all_matches": round_all_matches[idx],
             "opp": opp, "opp_str": _team_strength(opp), "home": home, "played": False, "score": None, "match_id": None,
         })
 
@@ -822,6 +851,8 @@ def create_season_competitions(
         "continental": {
             "name": continental,
             "spfc_participating": True,
+            "spfc_group_name": spfc_group_name,
+            "groups": cont_groups,
             "group_table": group_table,
             "group_schedule": cont_group_sched,
             "ko_stages": ["Oitavas de Final", "Quartas de Final", "Semifinal", "Final"],
@@ -829,7 +860,7 @@ def create_season_competitions(
             "ko_stage_idx": 0,
             "current_pairs": [],
             "bracket": {"Oitavas de Final": [], "Quartas de Final": [], "Semifinal": [], "Final": []},
-            "other_pool": cont_all[3:],
+            "other_pool": [t for t in cont_ext if t not in all32_cont],
             "spfc_alive": True,
             "champion": None,
             "result": None,
@@ -2434,6 +2465,13 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
     avg_suit = sum(suit_vals) / max(1, len(suit_vals))
     avg_fit = sum(fit_vals) / max(1, len(fit_vals))
     avg_mor = sum(mor_vals) / max(1, len(mor_vals))
+    # Psicologia v9.0: impacto curvilinear de pressão/complacência, rigidez e racha de vestiário
+    pm_est = psychometrics.compute_match_pressure(state, fixture) if fixture else 0.45
+    psy_deltas = [psychometrics.compute_player_match_ovr_delta(p.get("traits"), pm_est, rng=None) for p in lineup]
+    psy_ovr_mod = round(sum(d["total"] for d in psy_deltas) / max(1, len(psy_deltas)), 2)
+    ego_clash = psychometrics.check_locker_room_clash(lineup)
+    rigid_cnt = sum(1 for p in lineup if int((p.get("traits") or {}).get("C", 56)) >= 85)
+    rigid_pen = (-0.5 * rigid_cnt / max(1, len(lineup)) * 6.0) if (not plan.get("adapted")) else 0.0
 
     style_info = TACTICS_STYLE[plan["style"]]
     matchup = STYLE_MATCHUP.get((plan["style"], plan["opp_style"]), 0.0)
@@ -2447,7 +2485,8 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
     exec_skill = exec_fut["skill"] if exec_fut else 52
     t_sp = _clamp(
         0.68 * coach["tatica"] + 0.18 * coach["motivacao"] + 0.14 * exec_skill
-        + matchup * 3.0 + routine_bonus + coach_conf_shift + interim_pen + infra_eff["ct_tactical_bonus"],
+        + matchup * 3.0 + routine_bonus + coach_conf_shift + interim_pen + infra_eff["ct_tactical_bonus"]
+        + ego_clash["tactical_penalty"] + rigid_pen,
         0.0, 100.0,
     )
 
@@ -2456,10 +2495,12 @@ def compute_match_model(state: dict, fixture: dict | None = None) -> dict:
     streak_idx = _clamp(50.0 + fb["streak"] * 8.0, 0.0, 100.0)
     dm_idx = _clamp(50.0 + eff["oper_field_mod"] * 8.0, 0.0, 100.0)
     ilc_stress = -4.0 if finance.compute_ilc(state["finance"])["crisis"] else 0.0
-    f_sp = _clamp(0.50 * avg_fit + 0.35 * avg_mor + 0.10 * streak_idx + 0.05 * dm_idx + ilc_stress, 0.0, 100.0)
+    f_sp = _clamp(0.50 * avg_fit + 0.35 * (avg_mor + ego_clash["morale_penalty"]) + 0.10 * streak_idx + 0.05 * dm_idx + ilc_stress, 0.0, 100.0)
 
     d_sp = salary_delay_index(state["finance"]["salary_delay_months"], eff["payroll_shortfall_pct"])
-    sp_m = compute_effective_strength(base_ovr, t_sp, p_sp, f_sp, d_sp)
+    sp_m = compute_effective_strength(base_ovr + psy_ovr_mod, t_sp, p_sp, f_sp, d_sp)
+    sp_m["psy_ovr_mod"] = psy_ovr_mod
+    sp_m["ego_clash"] = ego_clash
 
     match_date = (fixture.get("date") if fixture else None) or state.get("date")
     pre_pen = preseason_rhythm_penalty(True, int(fb.get("season_matches_played", 0)), match_date)
@@ -3225,12 +3266,23 @@ def process_day_competitions(state: dict) -> list[dict]:
             rep["prize_msg"] = _award_table_prize(state, c_tbl, "grupo_jogo")
             if rep["won"]:
                 rep["prize_msg"] += " " + _award_table_prize(state, c_tbl, "grupo_vitoria")
-            for h, a in fx["pairs"]:
-                if "São Paulo" in (h, a):
-                    gh, ga = (rep["sp_goals"], rep["opp_goals"]) if h == "São Paulo" else (rep["opp_goals"], rep["sp_goals"])
-                else:
-                    gh, ga, _ = _sim_neutral_score(state, h, a, False)
-                _apply_table_result(cont["group_table"], h, a, gh, ga)
+            spfc_gn = cont.get("spfc_group_name", "Grupo A")
+            c_groups = cont.get("groups")
+            if isinstance(c_groups, dict) and fx.get("all_matches"):
+                for gn, h, a in fx["all_matches"]:
+                    if "São Paulo" in (h, a):
+                        gh, ga = (rep["sp_goals"], rep["opp_goals"]) if h == "São Paulo" else (rep["opp_goals"], rep["sp_goals"])
+                    else:
+                        gh, ga, _ = _sim_neutral_score(state, h, a, False)
+                    _apply_table_result(c_groups[gn], h, a, gh, ga)
+                cont["group_table"] = c_groups[spfc_gn]
+            else:
+                for h, a in fx["pairs"]:
+                    if "São Paulo" in (h, a):
+                        gh, ga = (rep["sp_goals"], rep["opp_goals"]) if h == "São Paulo" else (rep["opp_goals"], rep["sp_goals"])
+                    else:
+                        gh, ga, _ = _sim_neutral_score(state, h, a, False)
+                    _apply_table_result(cont["group_table"], h, a, gh, ga)
             spfc_reports.append(rep)
 
             if all(x["played"] for x in cont["group_schedule"]):
@@ -3244,15 +3296,24 @@ def process_day_competitions(state: dict) -> list[dict]:
                     rep["prize_msg"] = (rep.get("prize_msg") or "") + " " + _award_table_prize(
                         state, competition_prizes.LIBERTADORES_PRIZES if is_lib else competition_prizes.SULAMERICANA_PRIZES,
                         "classificacao_oitavas")
-                others = list(cont["other_pool"])
-                random.shuffle(others)
-                all16 = qual_g + others[:14]
-                while len(all16) < 16:
-                    extra = random.choice(list(data.SERIE_A.keys()))
-                    if extra not in all16:
-                        all16.append(extra)
-                random.shuffle(all16)
-                cont["current_pairs"] = [(all16[i], all16[i + 1]) for i in range(0, 16, 2)]
+                if isinstance(c_groups, dict) and len(c_groups) >= 8:
+                    firsts, seconds = [], []
+                    for gn in sorted(c_groups.keys()):
+                        sr = [r["team"] for r in sort_table(c_groups[gn])]
+                        if len(sr) >= 2:
+                            firsts.append(sr[0]); seconds.append(sr[1])
+                    random.shuffle(seconds)
+                    cont["current_pairs"] = [(firsts[i], seconds[i]) for i in range(min(len(firsts), len(seconds)))]
+                else:
+                    others = list(cont["other_pool"])
+                    random.shuffle(others)
+                    all16 = qual_g + others[:14]
+                    while len(all16) < 16:
+                        extra = random.choice(list(data.SERIE_A.keys()))
+                        if extra not in all16:
+                            all16.append(extra)
+                    random.shuffle(all16)
+                    cont["current_pairs"] = [(all16[i], all16[i + 1]) for i in range(0, 16, 2)]
 
     if cont["ko_stage_idx"] < 4 and cur_date == cont["ko_dates"][cont["ko_stage_idx"]] and cont["current_pairs"]:
         st_name = cont["ko_stages"][cont["ko_stage_idx"]]
@@ -3365,11 +3426,13 @@ def archive_current_season(state: dict, net_result: float, end_debt: float) -> d
             "champion": cont["champion"],
             "spfc_result": cont["result"] or "Encerrado",
             "group_table": sort_table(cont["group_table"]),
+            "group_tables": {gn: sort_table(gt) for gn, gt in sorted((cont.get("groups") or {}).items())} if cont.get("groups") else {"Grupo A": sort_table(cont["group_table"])},
             "bracket": deepcopy(cont["bracket"]),
         },
         "continental_secondary": {
             "name": sec["name"] if sec else ("Libertadores" if cont["name"] == "Sul-Americana" else "Sul-Americana"),
             "champion": sec.get("champion") if sec else None,
+            "group_tables": {gn: sort_table(gt) for gn, gt in sorted((sec.get("groups") or {}).items())} if sec and sec.get("groups") else {},
             "bracket": deepcopy(sec["bracket"]) if sec else {},
         },
         "finance_net": net_result,

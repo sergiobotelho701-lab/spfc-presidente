@@ -499,6 +499,10 @@
     let ballTarget = null; // { x, y }
     let distAtShot = 0;
     let usedTeleportFallback = false;
+    let hadFeint = false;
+    let hadDuel = false;
+    let minDefCarrierDist = 999;
+    let feintState = null; // { carrier, presser, stage, timer, dirSign, presserLag }
 
     if (arch === "COUNTER_ATTACK") {
       totalDuration = 7.9;
@@ -791,9 +795,62 @@
         }
       }
 
-      // 2. Steering coletivo dos 22 agentes a 60Hz
+      // 2. Steering coletivo dos 22 agentes a 60Hz (com marcação ativa, cobertura diagonal, duelos e finta 1v1!)
       const ballFocusX = ball.x;
       const ballFocusY = ball.y;
+
+      // Identifica portador ofensivo ativo, marcador que pressiona (presser) e cobertura diagonal (coverIdx)
+      const activeCarrier = (ball.carrier && ball.carrier.side === "att") ? ball.carrier : null;
+      let presserIdx = -1;
+      let coverIdx = -1;
+      if (!goalScored && !shotDone && arch !== "PENALTY") {
+        const refX = activeCarrier ? activeCarrier.x : ballFocusX;
+        const refY = activeCarrier ? activeCarrier.y : ballFocusY;
+        let bestD = 999, secondD = 999;
+        for (let di = 1; di < defAgents.length; di++) {
+          const dd = hypot(defAgents[di].x - refX, defAgents[di].y - refY);
+          if (dd < bestD) {
+            secondD = bestD; coverIdx = presserIdx;
+            bestD = dd; presserIdx = di;
+          } else if (dd < secondD) {
+            secondD = dd; coverIdx = di;
+          }
+        }
+        if (activeCarrier && presserIdx > 0) {
+          minDefCarrierDist = Math.min(minDefCarrierDist, bestD);
+          if (bestD < 3.2) hadDuel = true;
+          // Dispara finta 1v1 em 2 estágios (ginga/fake 0.26s + corte/burst 0.42s) em jogadas de bola rolando
+          if (!hadFeint && !feintState && bestD < 5.0 && t < tShot - 0.35 && activeCarrier.x > 48 && activeCarrier.x < 94 &&
+              (arch === "COUNTER_ATTACK" || arch === "TIKI_TAKA_THROUGH_BALL" || arch === "WING_CROSS" || arch === "LONG_SHOT" || arch === "BUILDUP_ERROR_PRESS")) {
+            const cTr = activeCarrier.traits || {};
+            const feintBonus = (Number(cTr.O || 55) + Number(cTr.g || 55)) / 120.0;
+            const rashBoost = causal.defBehavior === "RASH_TACKLE" ? 1.25 : 1.0;
+            if (feintBonus * rashBoost >= 0.72 || rng() < 0.78) {
+              feintState = {
+                carrier: activeCarrier,
+                presser: defAgents[presserIdx],
+                stage: 1,
+                timer: 0.26,
+                dirSign: activeCarrier.y > GOAL_CENTER_Y ? -1 : 1,
+                presserLag: 0,
+              };
+              hadFeint = true;
+              phases.push({ label: "Finta / Corte", t });
+            }
+          }
+        }
+      }
+      if (feintState) {
+        feintState.timer -= DT;
+        if (feintState.presserLag > 0) feintState.presserLag -= DT;
+        if (feintState.stage === 1 && feintState.timer <= 0) {
+          feintState.stage = 2;
+          feintState.timer = 0.42;
+          feintState.presserLag = causal.defBehavior === "RASH_TACKLE" ? 0.38 : 0.28;
+        } else if (feintState.stage === 2 && feintState.timer <= 0) {
+          feintState = null;
+        }
+      }
 
       for (let i = 0; i < attAgents.length; i++) {
         const a = attAgents[i];
@@ -836,10 +893,16 @@
             spd = 7.4;
           } else if (ballTarget && ballTarget.receiver === scorer && !ball.carrier && !passExtraDone) {
             tx = ballTarget.x; ty = ballTarget.y; spd = 9.0;
+          } else if (arch === "SET_PIECE_CORNER") {
+            tx = ballTarget ? ballTarget.x : (isNearPost ? 92.8 : 91.2);
+            ty = ballTarget ? ballTarget.y : (isNearPost ? GOAL_CENTER_Y + wingSign * 2.8 : GOAL_CENTER_Y - wingSign * 2.8);
+            spd = ballTarget ? 9.0 : 4.2;
+          } else if (arch === "WING_CROSS") {
+            tx = ballTarget ? ballTarget.x : 94.5;
+            ty = ballTarget ? ballTarget.y : (GOAL_CENTER_Y - wingSign * 1.0);
+            spd = 8.4;
           } else if (!ball.carrier && pass1Done && !passExtraDone && (arch !== "BUILDUP_ERROR_PRESS" || pressForwarded)) {
             tx = ball.x; ty = ball.y; spd = 9.0;
-          } else if (arch === "WING_CROSS" || arch === "SET_PIECE_CORNER") {
-            tx = 95.0; ty = GOAL_CENTER_Y - wingSign * 1.0; spd = 7.8;
           } else if (arch === "COUNTER_ATTACK") {
             tx = 86.0; ty = GOAL_CENTER_Y - wingSign * 2.5; spd = 8.6;
           } else if (arch === "LONG_SHOT") {
@@ -867,6 +930,18 @@
           tx = clamp(bx + push, 16, 97);
           ty = clamp(by + (ballFocusY - GOAL_CENTER_Y) * 0.24, 5, PITCH_H - 5);
           spd = 5.4;
+        }
+        // Aplica deslocamento lateral da finta 1v1 (estágio 1: ginga/fake; estágio 2: corte/explosão)
+        if (feintState && a === feintState.carrier && !shotDone && !goalScored) {
+          if (feintState.stage === 1) {
+            ty = clamp(a.y + feintState.dirSign * 2.1, 4, PITCH_H - 4);
+            tx = clamp(a.x + 1.2, 20, 96);
+            spd = 6.9;
+          } else {
+            ty = clamp(a.y - feintState.dirSign * 3.1, 4, PITCH_H - 4);
+            tx = clamp(a.x + 4.4, 20, 96);
+            spd = 8.8;
+          }
         }
         steerPlayer(a, tx, ty, spd, allAgents, DT);
       }
@@ -900,6 +975,43 @@
           tx = d.x; ty = d.y; spd = 0.6;
         } else if (arch === "PENALTY") {
           tx = d.x + (shotDone ? 1.4 : 0); ty = d.y; spd = 1.4;
+        } else if ((arch === "WING_CROSS" || arch === "SET_PIECE_CORNER") && (i === markerIdx || i === coverIdx)) {
+          // Duelo físico/aéreo na área contra o finalizador e 2º atacante (ombro a ombro sem deslocar a queda da bola)
+          const duelTgt = i === markerIdx ? scorer : (extraRunner || assister);
+          tx = clamp(duelTgt.x + (i === markerIdx ? 2.15 : 1.95), 76, 101.2);
+          ty = clamp(duelTgt.y + (i === markerIdx ? -wingSign * 1.15 : wingSign * 1.15), 8, PITCH_H - 8);
+          spd = 7.2;
+          accelMult = 1.1;
+          if (hypot(d.x - duelTgt.x, d.y - duelTgt.y) < 3.2) hadDuel = true;
+        } else if (i === presserIdx && activeCarrier && !shotDone) {
+          // Pressão ativa no portador da bola (com reação à finta 1v1!)
+          if (feintState && d === feintState.presser && feintState.stage === 1) {
+            // Cai no fake/ginga
+            tx = clamp(activeCarrier.x + 1.0, 42, 100);
+            ty = clamp(activeCarrier.y + feintState.dirSign * 2.4, 5, PITCH_H - 5);
+            spd = 6.8;
+            accelMult = 1.12;
+          } else if (feintState && d === feintState.presser && feintState.presserLag > 0) {
+            // Inércia de giro após o corte do atacante
+            tx = d.x + Math.cos(d.heading) * 1.1;
+            ty = d.y + Math.sin(d.heading) * 1.1;
+            spd = 2.0;
+            accelMult = 0.65;
+          } else if (causal.defBehavior === "COMPLACENT" && t < 1.1) {
+            tx = d.x; ty = d.y; spd = 0.9; accelMult = 0.78;
+          } else {
+            const angG = Math.atan2(GOAL_CENTER_Y - activeCarrier.y, Math.max(2, PITCH_W - activeCarrier.x));
+            tx = clamp(activeCarrier.x + Math.cos(angG) * 2.05, 42, 100.5);
+            ty = clamp(activeCarrier.y + Math.sin(angG) * 2.05, 4, PITCH_H - 4);
+            spd = causal.defBehavior === "RASH_TACKLE" ? 8.1 : (causal.defBehavior === "COMPLACENT" ? 5.8 : 7.3);
+            accelMult = causal.defBehavior === "RASH_TACKLE" ? 1.2 : 1.05;
+          }
+        } else if (i === coverIdx && activeCarrier && !shotDone) {
+          // Cobertura diagonal fechando o corredor interno até o gol
+          tx = clamp(activeCarrier.x * 0.56 + 98.0 * 0.44, 52, 100.8);
+          ty = clamp(activeCarrier.y * 0.58 + GOAL_CENTER_Y * 0.42, 8, PITCH_H - 8);
+          spd = 6.4;
+          accelMult = 1.05;
         } else if (i === markerIdx) {
           if (causal.defBehavior === "COMPLACENT" && t < 1.1) {
             tx = d.x; ty = d.y; spd = 0.8; accelMult = 0.78;
@@ -909,10 +1021,10 @@
             tx = 90.0; ty = GOAL_CENTER_Y + wingSign * 7.5; spd = 3.2;
           } else {
             const chaseTarget = causal.extraPass && passExtraDone ? extraRunner : scorer;
-            tx = clamp(chaseTarget.x + 2.6, 55, 100);
-            ty = clamp(chaseTarget.y + 0.6, 5, PITCH_H - 5);
-            spd = causal.defBehavior === "COMPLACENT" ? 5.6 : 7.0;
-            accelMult = causal.defBehavior === "COMPLACENT" ? 0.80 : 1.0;
+            tx = clamp(chaseTarget.x + 2.2, 55, 100);
+            ty = clamp(chaseTarget.y + 0.5, 5, PITCH_H - 5);
+            spd = causal.defBehavior === "COMPLACENT" ? 5.6 : 7.1;
+            accelMult = causal.defBehavior === "COMPLACENT" ? 0.80 : 1.05;
           }
         } else {
           const [bx, by] = defAnchors[i];
@@ -1020,6 +1132,11 @@
         defBehavior: causal.defBehavior,
         distAtShot,
         usedTeleportFallback,
+        hadFeint,
+        hadDuel,
+        minDefCarrierDist: minDefCarrierDist < 900 ? Number(minDefCarrierDist.toFixed(2)) : 9.99,
+        scoringSide: attIsHome ? "home" : "away",
+        compName: safeSeed.compName || safeSeed.competition || "",
       },
       goalTime,
     };

@@ -84,43 +84,49 @@ def _pick_archetype(
         return "PENALTY"
 
     weights: dict[str, float] = {
-        "COUNTER_ATTACK": 18.0,
-        "TIKI_TAKA_THROUGH_BALL": 20.0,
-        "WING_CROSS": 21.0,
-        "LONG_SHOT": 14.0,
-        "SET_PIECE_CORNER": 13.0,
-        "BUILDUP_ERROR_PRESS": 7.0,
-        "PENALTY": 7.0,
+        "COUNTER_ATTACK": 21.0,
+        "TIKI_TAKA_THROUGH_BALL": 22.0,
+        "WING_CROSS": 23.0,
+        "LONG_SHOT": 15.0,
+        "SET_PIECE_CORNER": 14.0,
+        "BUILDUP_ERROR_PRESS": 2.5,
+        "PENALTY": 7.5,
     }
     if style == "posse":
         weights["TIKI_TAKA_THROUGH_BALL"] += 15.0
         weights["WING_CROSS"] += 5.0
         weights["LONG_SHOT"] += 4.0
     elif style == "pressao_alta":
-        weights["BUILDUP_ERROR_PRESS"] += 8.0
-        weights["COUNTER_ATTACK"] += 6.0
-        weights["TIKI_TAKA_THROUGH_BALL"] += 5.0
-        weights["WING_CROSS"] += 3.0
-    elif style in ("transicao_rapida", "contra_ataque"):
-        weights["COUNTER_ATTACK"] += 18.0
+        weights["COUNTER_ATTACK"] += 8.0
+        weights["TIKI_TAKA_THROUGH_BALL"] += 6.0
         weights["WING_CROSS"] += 4.0
+        weights["BUILDUP_ERROR_PRESS"] += 2.0
+    elif style in ("transicao_rapida", "contra_ataque"):
+        weights["COUNTER_ATTACK"] += 20.0
+        weights["WING_CROSS"] += 5.0
         weights["TIKI_TAKA_THROUGH_BALL"] -= 4.0
     elif style in ("jogo_direto", "bloco_baixo"):
-        weights["WING_CROSS"] += 10.0
-        weights["SET_PIECE_CORNER"] += 11.0
+        weights["WING_CROSS"] += 11.0
+        weights["SET_PIECE_CORNER"] += 12.0
         weights["LONG_SHOT"] += 5.0
 
-    # Psicologia v9.0: defensores com alto N sob alta pressão aumentam erro na saída
+    # Psicologia v9.0: erro na saída sobe apenas sob alta pressão + marcação alta + defensor tenso (N >= 65)
     def_backs = [p for p in def_xi if p[2] in ("ZAG", "VOL", "LD", "LE")]
-    max_def_n = max((p[9] for p in def_backs), default=48)
-    if match_pressure >= 0.70 and max_def_n >= 64:
-        weights["BUILDUP_ERROR_PRESS"] += 7.0
+    max_def_n = max((p[9] for p in def_backs), default=45)
+    if style == "pressao_alta" and match_pressure >= 0.70 and max_def_n >= 65:
+        weights["BUILDUP_ERROR_PRESS"] += 4.5
+    elif match_pressure >= 0.70 and max_def_n >= 72:
+        weights["BUILDUP_ERROR_PRESS"] += 2.5
+
+    # Garante teto estrutural de ~5%-8% para BUILDUP_ERROR_PRESS
+    other_sum = sum(v for k, v in weights.items() if k != "BUILDUP_ERROR_PRESS")
+    weights["BUILDUP_ERROR_PRESS"] = min(weights["BUILDUP_ERROR_PRESS"], other_sum * 0.075)
 
     if prev_archetype and prev_archetype in weights:
-        weights[prev_archetype] = max(1.0, weights[prev_archetype] * 0.45)
+        weights[prev_archetype] = max(0.8, weights[prev_archetype] * 0.25)
 
     keys = list(weights.keys())
-    vals = [max(1.0, weights[k]) for k in keys]
+    vals = [max(0.8, weights[k]) for k in keys]
     return rng.choices(keys, weights=vals, k=1)[0]
 
 

@@ -210,21 +210,29 @@ def create_secondary_continental(
     ko_dates: list[str],
     serie_a_clubs: dict | None = None,
 ) -> dict:
-    """Cria a outra competição continental (Libertadores ou Sul-Americana) que roda em paralelo ao SPFC."""
+    """Cria a outra competição continental (Libertadores ou Sul-Americana) completa: 8 grupos A–H (32 clubes)."""
     sa_list = [t for t in (serie_a_clubs or data.SERIE_A).keys() if t != "São Paulo"]
     pool = data.LIBERTADORES_POOL if comp_name == "Libertadores" else data.SULAMERICANA_POOL
     ext = list(pool.keys())
     random.shuffle(ext)
-    # Mistura brasileiros da Série A com clubes sul-americanos (ex.: top 6 na Libertadores, 7..12 na Sul-Americana)
+    # 6 brasileiros da Série A + 26 clubes CONMEBOL = 32 clubes distintos nos Grupos A–H
     br_slice = sa_list[:6] if comp_name == "Libertadores" else sa_list[6:12]
-    all16 = list(dict.fromkeys(br_slice + ext))[:16]
-    random.shuffle(all16)
+    all32 = list(dict.fromkeys(br_slice + ext))
+    if len(all32) < 32:
+        fallback_pool = list((data.SULAMERICANA_POOL if comp_name == "Libertadores" else data.LIBERTADORES_POOL).keys())
+        for c in fallback_pool + sa_list:
+            if c not in all32:
+                all32.append(c)
+            if len(all32) >= 32:
+                break
+    all32 = all32[:32]
+    random.shuffle(all32)
 
     groups = {}
-    group_names = ["Grupo A", "Grupo B", "Grupo C", "Grupo D"]
+    group_names = [f"Grupo {ch}" for ch in "ABCDEFGH"]
     round_matches = [[] for _ in range(6)]
     for gi, gn in enumerate(group_names):
-        gt = all16[gi * 4:(gi + 1) * 4]
+        gt = all32[gi * 4:(gi + 1) * 4]
         groups[gn] = {t: _make_row(t) for t in gt}
         t1 = _round_robin(gt, 3)
         t2 = [[(a, h) for h, a in r] for r in t1]
@@ -245,7 +253,7 @@ def create_secondary_continental(
         "ko_dates": ko_dates,
         "ko_stage_idx": 0,
         "current_pairs": [],
-        "other_pool": [t for t in ext if t not in all16],
+        "other_pool": [t for t in ext if t not in all32],
         "bracket": {"Oitavas de Final": [], "Quartas de Final": [], "Semifinal": [], "Final": []},
         "champion": None,
     }

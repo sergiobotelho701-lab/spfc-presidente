@@ -2464,4 +2464,59 @@ input[type="range"] { accent-color: var(--red); cursor: pointer; }
   .cam-main-grid { grid-template-columns: 1fr; }
 }
 
+/* ==================== v9.3 PERFIL E COMPORTAMENTO (SEM JARGÃO) ==================== */
+.psy-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
+.psy-badge-lg { font-size: 11.5px; padding: 3px 9px; }
+.psy-tone-good { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.38); color: #86efac; }
+.psy-tone-warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.42); color: #fcd34d; }
+.psy-tone-info { background: rgba(56, 189, 248, 0.13); border-color: rgba(56, 189, 248, 0.35); color: #7dd3fc; }
+
+.psy-card { background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.psy-card-compact { padding: 8px 10px; margin: 6px 0; }
+.psy-card-title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 5px; }
+.psy-card-kicker { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; font-weight: 700; }
+.psy-conf { font-size: 10px; padding: 1px 6px; border-radius: 4px; font-weight: 600; border: 1px solid transparent; }
+.psy-conf-high { background: rgba(34, 197, 94, 0.12); color: #86efac; border-color: rgba(34, 197, 94, 0.3); }
+.psy-conf-mid { background: rgba(245, 158, 11, 0.12); color: #fcd34d; border-color: rgba(245, 158, 11, 0.3); }
+.psy-conf-low { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.3); }
+.psy-arch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.psy-summary { font-size: 11.5px; color: #cbd5e1; line-height: 1.35; flex: 1; min-width: 180px; }
+.psy-signals { list-style: none; padding: 0; margin: 8px 0 6px; display: flex; flex-direction: column; gap: 3px; }
+.psy-sig { display: flex; align-items: flex-start; gap: 6px; font-size: 11.5px; color: #e2e8f0; line-height: 1.3; }
+.psy-sig-ico { font-size: 11px; flex: 0 0 14px; text-align: center; }
+.psy-sig-good .psy-sig-ico { color: #4ade80; }
+.psy-sig-warn .psy-sig-ico { color: #fbbf24; }
+.psy-toggle-btn { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(148, 163, 184, 0.25); color: #93c5fd; font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 5px; cursor: pointer; margin-top: 2px; }
+.psy-toggle-btn:hover { background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.45); }
+.psy-detail-panel { display: none; margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(148, 163, 184, 0.18); }
+.psy-detail-panel.open { display: block; }
+.psy-bipolar-hint { font-size: 10.5px; color: #94a3b8; margin-bottom: 8px; }
+.psy-axes-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 14px; }
+@media (max-width: 720px) { .psy-axes-grid { grid-template-columns: 1fr; } }
+.psy-axis-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-bottom: 3px; }
+.psy-axis-label { font-size: 11px; font-weight: 700; color: #e2e8f0; }
+.psy-axis-zone { font-size: 10px; color: #cbd5e1; }
+.psy-zone-good { color: #4ade80; font-weight: 600; }
+.psy-zone-warn { color: #fbbf24; font-weight: 600; }
+.psy-zone-grow { color: #7dd3fc; font-weight: 600; }
+.psy-bar-grow { height: 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); overflow: hidden; }
+.psy-bar-grow-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0ea5e9, #22c55e); }
+.psy-bar-bipolar { position: relative; height: 8px; border-radius: 999px; background: linear-gradient(90deg, rgba(245,158,11,0.38) 0%, rgba(148,163,184,0.22) 22%, rgba(56,189,248,0.22) 50%, rgba(148,163,184,0.22) 78%, rgba(245,158,11,0.38) 100%); }
+.psy-opt-band { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: rgba(34, 197, 94, 0.35); border: 1px solid rgba(34, 197, 94, 0.55); }
+.psy-mid-tick { position: absolute; left: 50%; top: -1px; bottom: -1px; width: 1px; background: rgba(255, 255, 255, 0.35); }
+.psy-dot { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid #0f172a; box-shadow: 0 0 0 1px rgba(255,255,255,0.45); }
+.psy-dot-good { background: #22c55e; }
+.psy-dot-warn { background: #f59e0b; }
+.psy-dot-mid { background: #38bdf8; }
+.psy-axis-ends { display: flex; justify-content: space-between; font-size: 9.5px; color: #94a3b8; margin-top: 2px; }
+.psy-axis-note { font-size: 9.5px; color: #64748b; margin-top: 2px; }
+
+/* Zero-Spoiler Goal Flash + Bulk Import Report */
+@keyframes goalFlashPulse { 0% { background: rgba(34,197,94,0.38); transform: scale(1.015); } 100% { background: rgba(34,197,94,0.12); transform: scale(1); } }
+.replay-goal-flash { animation: goalFlashPulse 0.65s ease-out forwards; border-radius: 6px; padding: 2px 8px; border: 1px solid rgba(34,197,94,0.55); color: #86efac !important; }
+.replay-phase-dot.is-hidden { display: none; }
+.bulk-report-box { background: rgba(15,23,42,0.75); border: 1px solid rgba(56,189,248,0.35); border-radius: 8px; padding: 10px 12px; margin: 10px 0; font-size: 11.5px; }
+.bulk-unmatched-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(148,163,184,0.14); }
+
+
 

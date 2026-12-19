@@ -231,8 +231,8 @@
     let targetCamW = P.PITCH_W + 7.5;
 
     if (REPLAY_PLAYER.camMode === "zoom") {
-      targetCamW = 58;
-      targetCamX = clamp(fr.bx + 9.0, targetCamW * 0.5 - 2.0, P.PITCH_W + 4.5 - targetCamW * 0.5);
+      targetCamW = 68;
+      targetCamX = clamp(fr.bx + 7.5, targetCamW * 0.5 - 2.0, P.PITCH_W + 4.5 - targetCamW * 0.5);
       const viewH = targetCamW / aspect;
       const minCy = viewH * 0.5 - 3.5;
       const maxCy = P.PITCH_H + 3.5 - viewH * 0.5;
@@ -353,6 +353,48 @@
     if (scrub) scrub.value = String(Math.round((REPLAY_PLAYER.curTime / sim.durationSec) * 1000));
     const timeLbl = document.getElementById("replay-time-lbl");
     if (timeLbl) timeLbl.textContent = `${REPLAY_PLAYER.curTime.toFixed(1)}s / ${sim.durationSec.toFixed(1)}s`;
+    updateReplayHeaderForTime(REPLAY_PLAYER.curTime);
+  }
+
+  function _computeScoreBefore(scoreAfterStr, scoringSide) {
+    const m = String(scoreAfterStr || "").match(/(\d+)\s*[-x×]\s*(\d+)/i);
+    if (!m) return "0 - 0";
+    let h = parseInt(m[1], 10);
+    let a = parseInt(m[2], 10);
+    if (scoringSide === "away") a = Math.max(0, a - 1);
+    else h = Math.max(0, h - 1);
+    return `${h} - ${a}`;
+  }
+
+  function updateReplayHeaderForTime(tSec) {
+    const sim = REPLAY_PLAYER.sim;
+    if (!sim) return;
+    const m = sim.meta || {};
+    const subEl = document.getElementById("replay-hdr-sub");
+    const ttlEl = document.getElementById("replay-hdr-title");
+    const minStr = m.stoppage > 0 ? `${m.minute}'+${m.stoppage}` : `${m.minute}'`;
+    const revealed = Number(tSec) >= Number(sim.goalTime || sim.durationSec) - 0.02;
+
+    if (subEl && ttlEl) {
+      if (!revealed) {
+        const sb = _computeScoreBefore(m.scoreAfter, m.scoringSide);
+        const compTag = m.compName ? ` • ${m.compName}` : "";
+        subEl.innerHTML = `${escHtml(m.homeTeam)} <b>${escHtml(sb)}</b> ${escHtml(m.awayTeam)} • ${escHtml(minStr)} • Lance em Andamento${escHtml(compTag)}`;
+        ttlEl.className = "";
+        ttlEl.innerHTML = `▶ Lance em Andamento${m.compName ? ` <span class="muted" style="font-size:13px;font-weight:500">— ${escHtml(m.compName)}</span>` : ""}`;
+      } else {
+        subEl.innerHTML = `${escHtml(m.homeTeam)} <b>${escHtml(m.scoreAfter)}</b> ${escHtml(m.awayTeam)} • ${escHtml(minStr)} • ${escHtml(m.archetypeLabel)}`;
+        ttlEl.className = "replay-goal-flash";
+        ttlEl.innerHTML = `⚽ GOL! ${escHtml(m.scorerName)} <span class="muted" style="font-size:13px;font-weight:500">${m.assisterName ? `— Assist.: ${escHtml(m.assisterName)}` : ""} (${escHtml(m.scoringTeamName)})</span>`;
+      }
+    }
+
+    // Esconde marcadores do gol na barra de progresso até o exato instante t >= goalTime
+    document.querySelectorAll("[data-replay-phase-t]").forEach(el => {
+      const pt = Number(el.dataset.replayPhaseT || 0);
+      const isGoalMarker = pt >= Number(sim.goalTime || 999) - 0.05;
+      el.classList.toggle("is-hidden", !revealed && isGoalMarker);
+    });
   }
 
   function tickReplay(ts) {
@@ -459,24 +501,28 @@
     REPLAY_PLAYER.onClose = typeof onCloseCallback === "function" ? onCloseCallback : null;
     REPLAY_PLAYER.camX = 82;
     REPLAY_PLAYER.camY = 34;
-    REPLAY_PLAYER.camW = REPLAY_PLAYER.camMode === "full" ? 112.5 : 54;
+    REPLAY_PLAYER.camW = REPLAY_PLAYER.camMode === "full" ? 112.5 : 66;
 
     const m = REPLAY_PLAYER.sim.meta;
     const minStr = m.stoppage > 0 ? `${m.minute}'+${m.stoppage}` : `${m.minute}'`;
+    const scoreBefore = _computeScoreBefore(m.scoreAfter, m.scoringSide);
+    const goalT = Number(REPLAY_PLAYER.sim.goalTime || REPLAY_PLAYER.sim.durationSec);
     const phasesHtml = (REPLAY_PLAYER.sim.phases || []).map(ph => {
       const pct = clamp((ph.t / REPLAY_PLAYER.sim.durationSec) * 100, 0, 99);
-      return `<button type="button" class="replay-phase-dot" style="left:${pct}%" title="${ph.label} (${ph.t.toFixed(1)}s)" onclick="jumpToReplayTime(${ph.t.toFixed(2)})"></button>`;
+      const hiddenCls = ph.t >= goalT - 0.05 ? " is-hidden" : "";
+      return `<button type="button" class="replay-phase-dot${hiddenCls}" data-replay-phase-t="${ph.t.toFixed(2)}" style="left:${pct}%" title="${escHtml(ph.label)} (${ph.t.toFixed(1)}s)" onclick="jumpToReplayTime(${ph.t.toFixed(2)})"></button>`;
     }).join("");
 
-    const phaseLegend = (REPLAY_PLAYER.sim.phases || []).slice(0, 4).map(ph =>
-      `<button type="button" class="replay-phase-chip" onclick="jumpToReplayTime(${ph.t.toFixed(2)})">${ph.label}</button>`
-    ).join("");
+    const phaseLegend = (REPLAY_PLAYER.sim.phases || []).slice(0, 5).map(ph => {
+      const hiddenCls = ph.t >= goalT - 0.05 ? " is-hidden" : "";
+      return `<button type="button" class="replay-phase-chip${hiddenCls}" data-replay-phase-t="${ph.t.toFixed(2)}" onclick="jumpToReplayTime(${ph.t.toFixed(2)})">${escHtml(ph.label)}</button>`;
+    }).join("");
 
     body.innerHTML = `
       <div class="modal-hdr" style="padding-bottom:8px;margin-bottom:8px">
         <div>
-          <div class="muted" style="font-size:11.5px">${escHtml(m.homeTeam)} × ${escHtml(m.awayTeam)} • <b>${escHtml(m.scoreAfter)}</b> • ${escHtml(minStr)} • ${escHtml(m.archetypeLabel)}</div>
-          <h3 style="margin:2px 0 0;font-size:18px">⚽ GOL — ${escHtml(m.scorerName)} <span class="muted" style="font-size:13px;font-weight:500">${m.assisterName ? `• Passe: ${escHtml(m.assisterName)}` : ""} (${escHtml(m.scoringTeamName)})</span></h3>
+          <div id="replay-hdr-sub" class="muted" style="font-size:11.5px">${escHtml(m.homeTeam)} <b>${escHtml(scoreBefore)}</b> ${escHtml(m.awayTeam)} • ${escHtml(minStr)} • Lance em Andamento${m.compName ? ` • ${escHtml(m.compName)}` : ""}</div>
+          <h3 id="replay-hdr-title" style="margin:2px 0 0;font-size:18px;display:inline-block">▶ Lance em Andamento${m.compName ? ` <span class="muted" style="font-size:13px;font-weight:500">— ${escHtml(m.compName)}</span>` : ""}</h3>
         </div>
         <button class="icon-close" onclick="closeGoalReplayModal()">✕</button>
       </div>

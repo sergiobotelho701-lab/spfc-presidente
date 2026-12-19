@@ -1,9 +1,9 @@
-"""Servidor web local (Flask) v9.2.1 para o simulador Presidente Tricolor — SPFC."""
+"""Servidor web local (Flask) v9.3 para o simulador Presidente Tricolor — SPFC."""
 
 from flask import Flask, jsonify, render_template, request
 from game import (
     coaches, commercial, competition_formats, competition_prizes, data, engine, events, finance, football,
-    infrastructure, politics, refereeing, scout_system, statute, torcida,
+    infrastructure, politics, psychometrics, refereeing, scout_system, statute, torcida,
 )
 
 app = Flask(__name__)
@@ -22,20 +22,26 @@ STATE: dict = engine.load_game() or engine.new_game()
 
 
 def _normalize_continental_view(comp_obj: dict, is_primary: bool) -> dict:
+    raw_groups = comp_obj.get("groups") or {}
     if is_primary:
+        if raw_groups:
+            g_tables = {gn: football.sort_table(raw_groups[gn]) for gn in sorted(raw_groups.keys())}
+        else:
+            g_tables = {"Grupo A": football.sort_table(comp_obj.get("group_table", {}))}
         return {
             "name": comp_obj.get("name", "Sul-Americana"),
             "spfc_participating": True,
+            "spfc_group_name": comp_obj.get("spfc_group_name", "Grupo A"),
             "spfc_alive": bool(comp_obj.get("spfc_alive", True)),
             "phase": comp_obj.get("phase", "grupos"),
-            "group_tables": {"Grupo do São Paulo": football.sort_table(comp_obj.get("group_table", {}))},
+            "group_tables": g_tables,
             "bracket": comp_obj.get("bracket", {}),
             "ko_stages": comp_obj.get("ko_stages", ["Oitavas de Final", "Quartas de Final", "Semifinal", "Final"]),
             "champion": comp_obj.get("champion"),
         }
     g_tables = {
-        gname: football.sort_table(gtbl)
-        for gname, gtbl in (comp_obj.get("groups") or {}).items()
+        gname: football.sort_table(raw_groups[gname])
+        for gname in sorted(raw_groups.keys())
     }
     return {
         "name": comp_obj.get("name", "Libertadores"),
@@ -168,6 +174,76 @@ def _build_view_payload(state: dict) -> dict:
         state, chosen=(fin.get("budget_window", {}).get("sporting_targets") or {}).get("chosen"),
     )
 
+    # Perfis comportamentais v9.0 (sem jargão psicométrico, com Fog of War)
+    k_sc = float(scout_met.get("k_scout", 70))
+    psy_map = {
+        "players": {}, "cotia": {}, "coach": None, "coach_market": {},
+        "executives": {}, "exec_candidates": {}, "ca_members": {},
+        "scout_staff": {}, "scout_candidates": {}, "scout_targets": {},
+        "factions": {}, "councilors": {},
+    }
+    for p_ in fb.get("squad", []):
+        if p_.get("traits"):
+            psy_map["players"][str(p_["id"])] = psychometrics.build_personality_card_data(
+                p_["traits"], "football", int(p_.get("obs_months", 12)), k_sc, True, f"pl:{p_['id']}"
+            )
+    for y_ in fb.get("cotia_academy", []):
+        if y_.get("traits"):
+            psy_map["cotia"][str(y_["id"])] = psychometrics.build_personality_card_data(
+                y_["traits"], "football", int(y_.get("obs_months", 14)), k_sc, True, f"yt:{y_['id']}"
+            )
+    if isinstance(coach_obj, dict) and coach_obj.get("traits"):
+        psy_map["coach"] = psychometrics.build_personality_card_data(
+            coach_obj["traits"], "football", int(coach_obj.get("obs_months", 8)), k_sc, True, f"co:{coach_obj.get('name','')}"
+        )
+    for cm_ in fb.get("coach_market", []):
+        if cm_.get("traits"):
+            psy_map["coach_market"][cm_.get("name", "")] = psychometrics.build_personality_card_data(
+                cm_["traits"], "football", int(cm_.get("obs_months", 1)), k_sc, False, f"cm:{cm_.get('name','')}"
+            )
+    sc_obj = fb.get("scout") or {}
+    for t_ in (sc_obj.get("report") or []) + (sc_obj.get("opportunities") or []):
+        if t_.get("traits"):
+            psy_map["scout_targets"][str(t_.get("id", t_.get("name", "")))] = psychometrics.build_personality_card_data(
+                t_["traits"], "football", int(t_.get("obs_months", 1)), k_sc, False, f"st:{t_.get('name','')}"
+            )
+    for m_ in (sc_obj.get("staff") or []):
+        if m_.get("traits"):
+            psy_map["scout_staff"][str(m_.get("id", m_.get("name", "")))] = psychometrics.build_personality_card_data(
+                m_["traits"], "management", int(m_.get("obs_months", 10)), k_sc, True, f"ss:{m_.get('name','')}"
+            )
+    for m_ in (sc_obj.get("candidates") or []):
+        if m_.get("traits"):
+            psy_map["scout_candidates"][str(m_.get("id", m_.get("name", "")))] = psychometrics.build_personality_card_data(
+                m_["traits"], "management", int(m_.get("obs_months", 1)), k_sc, False, f"sc:{m_.get('name','')}"
+            )
+    pol_obj = state.get("politics") or {}
+    for ex_ in pol_obj.get("executives", []):
+        if ex_.get("traits"):
+            psy_map["executives"][ex_.get("name", "")] = psychometrics.build_personality_card_data(
+                ex_["traits"], "management", int(ex_.get("obs_months", 10)), k_sc, True, f"ex:{ex_.get('name','')}"
+            )
+    for ex_ in pol_obj.get("exec_candidates", []):
+        if ex_.get("traits"):
+            psy_map["exec_candidates"][ex_.get("name", "")] = psychometrics.build_personality_card_data(
+                ex_["traits"], "management", int(ex_.get("obs_months", 1)), k_sc, False, f"ec:{ex_.get('name','')}"
+            )
+    for m_ in pol_obj.get("ca_members", []):
+        if m_.get("traits"):
+            psy_map["ca_members"][m_.get("name", "")] = psychometrics.build_personality_card_data(
+                m_["traits"], "management", int(m_.get("obs_months", 14)), k_sc, True, f"ca:{m_.get('name','')}"
+            )
+    for fac_ in pol_obj.get("factions", []):
+        if fac_.get("traits"):
+            psy_map["factions"][fac_.get("id", "")] = psychometrics.build_personality_card_data(
+                fac_["traits"], "management", int(fac_.get("obs_months", 14)), k_sc, True, f"fa:{fac_.get('id','')}"
+            )
+    for col_ in pol_obj.get("councilors", []):
+        if col_.get("traits"):
+            psy_map["councilors"][str(col_.get("id", ""))] = psychometrics.build_personality_card_data(
+                col_["traits"], "management", int(col_.get("obs_months", 4)), k_sc, True, f"cl:{col_.get('id','')}"
+            )
+
     return {
         "state": state,
         "computed": {
@@ -245,6 +321,7 @@ def _build_view_payload(state: dict) -> dict:
             "sporting_targets_preview": sporting_targets_preview,
             "torcida_view": torcida.build_torcida_view_data(state),
             "cbf_politics": refereeing.ensure_refereeing_v82(state).get("cbf_politics", {}),
+            "personality_profiles": psy_map,
             "season_goal_replays": fb.get("season_goal_replays", []),
             "top_scorers": [
                 {
@@ -524,10 +601,12 @@ def api_action():
             body.get("auto_goal_replay"),
             body.get("matchday_speed"),
         ); msgs = [m] if m else []
+    elif kind == "import_rival_squads":
+        ok, m = engine.action_import_rival_squads(STATE, body.get("squads", {})); msgs = [m]
 
     return jsonify({"ok": ok, "messages": msgs, "vote_result": vote_res, "data": _build_view_payload(STATE)})
 
 
 if __name__ == "__main__":
-    print("=== PRESIDENTE TRICOLOR v9.2.1 — http://127.0.0.1:5000 ===", flush=True)
+    print("=== PRESIDENTE TRICOLOR v9.3 — http://127.0.0.1:5000 ===", flush=True)
     app.run(host="0.0.0.0", port=5000, debug=False)
