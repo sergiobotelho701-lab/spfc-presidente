@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PRESIDENTE TRICOLOR v8.1 — Frontend SPA estilo Football Manager 24
+   MANDATO FC v9.6 — Frontend SPA de Gestão Presidencial
    ========================================================================== */
 
 let DATA = null;
@@ -1679,7 +1679,7 @@ function renderAll() {
 }
 
 // ==========================================================================
-// 1. TELA INÍCIO (FM24)
+// 1. TELA INÍCIO
 // ==========================================================================
 function buildSparkline(posHist) {
   if (!posHist || posHist.length < 2) {

@@ -408,7 +408,7 @@ def index():
 def api_health():
     return jsonify({
         "ok": True,
-        "version": "9.5",
+        "version": "9.6",
         "desktop": os.environ.get("SPFC_DESKTOP") == "1",
     })
 

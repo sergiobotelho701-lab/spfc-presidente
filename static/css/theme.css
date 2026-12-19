@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PRESIDENTE TRICOLOR — UI inspirada no Football Manager 24 (Skin Carmim SPFC)
+   MANDATO FC — UI de Gestão Presidencial (Skin Carmim)
    ========================================================================== */
 :root {
   --bg-app: #181518;
@@ -320,7 +320,7 @@ html, body { height: 100%; background: var(--bg-app); color: var(--text); font-f
 .fm-urgent-banner h3 { font-size: 16px; margin: 3px 0 6px; color: #fff; }
 .fm-urgent-banner p { font-size: 12.5px; color: #dcd6db; margin-bottom: 10px; }
 
-/* PANELS (ESTILO FM24) */
+/* PANELS */
 .fm-panel {
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -432,7 +432,7 @@ html, body { height: 100%; background: var(--bg-app); color: var(--text); font-f
 .fx-dot.D { background: var(--bad); }
 .fx-dot.N { background: #554c54; }
 
-/* TABELA FM24 COM ZONAS DE CLASSIFICAÇÃO */
+/* TABELA COM ZONAS DE CLASSIFICAÇÃO */
 table.fm-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 table.fm-table th {
   text-align: left;
@@ -502,7 +502,7 @@ input[type="text"], input[type="number"], select {
 }
 input[type="range"] { accent-color: var(--red); cursor: pointer; }
 
-/* STAT ROWS (como Team Stats no FM24) */
+/* STAT ROWS */
 .stat-row {
   display: flex;
   align-items: center;

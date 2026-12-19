@@ -815,6 +815,7 @@ function renderMediaCenterBody() {
               <div><b>${esc(nm)}</b><div class="muted" style="font-size:11px">${url ? "Imagem customizada ativa" : "Usando fundo padrão (fallback)"}</div></div>
             </div>
             <div class="flex-row" style="gap:6px">
+              <button class="fm-btn sm" onclick="fetchClubFromWikipedia('${escAttr(nm)}','stadium')">Wikipédia</button>
               <label class="fm-btn sm primary" style="cursor:pointer">Upload<input type="file" accept="image/*" style="display:none" onchange="onMediaUpload('${k}','stadium',this,960,540)"></label>
               ${url ? `<button class="fm-btn sm" onclick="deleteMediaAsset('${k}').then(()=>{renderPreMandateHub();if(DATA)renderAll();})">Padrão</button>` : ""}
             </div>
@@ -827,6 +828,12 @@ function renderMediaCenterBody() {
     const list = clubs.filter(c => !q || c.toLowerCase().includes(q) || getClubDisplayName(c).toLowerCase().includes(q)).slice(0, 40);
     return `${subTabs}
       ${renderBulkToolbar("clubs", "Importe pack de escudos (ex.: sao_paulo.png, palmeiras.png) ou ZIP/pasta com config.xml/mapping.json.")}
+      <div class="between" style="margin-bottom:8px;gap:8px;padding:8px 10px;background:var(--bg-panel-deep);border:1px solid var(--border-subtle);border-radius:6px;flex-wrap:wrap">
+        <span class="muted" style="font-size:11.5px"><b>DB Extraoficial / Wikipédia:</b> importe um JSON de DB extraoficial (escudo, nome e foto do estádio) ou busque direto na Wikipédia.</span>
+        <div class="flex-row" style="gap:6px">
+          <label class="fm-btn sm good" style="cursor:pointer">Importar DB Extraoficial (.json)<input type="file" accept=".json,application/json" style="display:none" onchange="importUnofficialMediaDBFile(this.files[0])"></label>
+        </div>
+      </div>
       ${renderBulkReportBox("clubs")}
       <div class="between" style="margin-bottom:8px;gap:8px">
         <span class="muted" style="font-size:12px">Edite o nome exibido e mapeie o escudo (PNG/JPG/WEBP) por ID de clube com persistência em IndexedDB.</span>
@@ -842,6 +849,7 @@ function renderMediaCenterBody() {
               ${renderClubCrest(nm, "md", false)}
               <input id="${inpId}" type="text" value="${esc(getClubDisplayName(nm))}" style="width:180px" />
               <button class="fm-btn sm" onclick="onClubNameSave('${escAttr(nm)}','${inpId}')">Renomear</button>
+              <button class="fm-btn sm" onclick="fetchClubFromWikipedia('${escAttr(nm)}','club')">Wikipédia</button>
               <span class="muted" style="font-size:10.5px">ID: ${mediaSlug(nm)}</span>
             </div>
             <div class="flex-row" style="gap:6px">
@@ -1006,6 +1014,37 @@ function renderPreMandateHub() {
           </div>
         `).join("") : `<div class="muted" style="padding:18px;text-align:center">Nenhum save armazenado no IndexedDB ainda. Salve seu mandato atual ou aguarde o autosave mensal automático.</div>`}
       </div>`;
+  } else if (HUB_ACTIVE_TAB === "clubs") {
+    const soonClubs = [
+      "Palmeiras", "Flamengo", "Corinthians", "Atlético-MG", "Grêmio", "Internacional",
+      "Botafogo", "Cruzeiro", "Bahia", "Fortaleza", "Athletico-PR", "Fluminense",
+      "Vasco da Gama", "Santos", "Red Bull Bragantino", "Vitória", "Juventude", "Ceará",
+    ];
+    bodyHtml = `
+      <div class="muted" style="font-size:12px;margin-bottom:10px">
+        Cada clube brasileiro possui estatuto, conselho, dívidas e estrutura política próprias. Selecione o clube disponível para iniciar seu mandato:
+      </div>
+      <div class="hub-model-grid" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr));max-height:360px;overflow-y:auto">
+        <button type="button" class="hub-model-card selected" onclick="setHubTab('new')">
+          <div class="flex-row" style="gap:8px;align-items:center">
+            ${renderClubCrest("São Paulo", "sm", false)}
+            <b>${esc(getClubDisplayName("São Paulo"))}</b>
+          </div>
+          <small style="color:var(--green)">Disponível agora • Estatuto &amp; 260 Conselheiros</small>
+        </button>
+        ${soonClubs.map(c => `
+          <div class="hub-model-card" style="opacity:0.55;cursor:not-allowed">
+            <div class="flex-row" style="gap:8px;align-items:center;justify-content:space-between">
+              <div class="flex-row" style="gap:8px;align-items:center">
+                ${renderClubCrest(c, "sm", false)}
+                <b>${esc(getClubDisplayName(c))}</b>
+              </div>
+              <span class="tag-pill">Em breve</span>
+            </div>
+            <small>Estatuto e diretoria próprios em desenvolvimento</small>
+          </div>
+        `).join("")}
+      </div>`;
   } else {
     bodyHtml = renderMediaCenterBody();
   }
@@ -1015,8 +1054,8 @@ function renderPreMandateHub() {
       <div class="flex-row" style="gap:12px">
         ${renderClubCrest("São Paulo", "lg", false)}
         <div>
-          <div style="font-family:var(--font-disp);font-size:22px;font-weight:800;letter-spacing:0.04em;color:#fff">PRESIDENTE TRICOLOR <span style="color:var(--red)">v9.5</span></div>
-          <div class="muted" style="font-size:12px">Hub Pré-Mandato • Gestão de Saves (IndexedDB) • Central de Mídia &amp; Packs</div>
+          <div style="font-family:var(--font-disp);font-size:22px;font-weight:800;letter-spacing:0.04em;color:#fff">MANDATO FC <span style="color:var(--red)">v9.6</span></div>
+          <div class="muted" style="font-size:12px">Hub Pré-Mandato • Escolha de Clube • Saves (IndexedDB) • Central de Mídia &amp; DB</div>
         </div>
       </div>
       <div class="flex-row" style="gap:8px">
@@ -1025,9 +1064,75 @@ function renderPreMandateHub() {
     </div>
     <div class="hub-main-tabs">
       <button class="hub-tab-btn ${HUB_ACTIVE_TAB === "new" ? "active" : ""}" onclick="setHubTab('new')">1. Novo Jogo</button>
-      <button class="hub-tab-btn ${HUB_ACTIVE_TAB === "saves" ? "active" : ""}" onclick="setHubTab('saves')">2. Jogos Salvos (${(MEDIA_CACHE.saves || []).length})</button>
-      <button class="hub-tab-btn ${HUB_ACTIVE_TAB === "media" ? "active" : ""}" onclick="setHubTab('media')">3. Personalização de Mídia &amp; Packs</button>
+      <button class="hub-tab-btn ${HUB_ACTIVE_TAB === "clubs" ? "active" : ""}" onclick="setHubTab('clubs')">2. Clubes</button>
+      <button class="hub-tab-btn ${HUB_ACTIVE_TAB === "saves" ? "active" : ""}" onclick="setHubTab('saves')">3. Jogos Salvos (${(MEDIA_CACHE.saves || []).length})</button>
+      <button class="hub-tab-btn ${HUB_ACTIVE_TAB === "media" ? "active" : ""}" onclick="setHubTab('media')">4. Mídia &amp; DB</button>
     </div>
     <div class="hub-body">${bodyHtml}</div>
   `;
+}
+
+async function fetchClubFromWikipedia(clubName, mode = "club") {
+  try {
+    const query = mode === "stadium" ? `Estádio ${clubName}` : `${clubName} Futebol`;
+    const url = `https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(query)}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      showToast([`Wikipédia não retornou resultados para "${query}".`], true);
+      return;
+    }
+    const data = await res.json();
+    const imgUrl = data?.thumbnail?.source || data?.originalimage?.source;
+    if (!imgUrl) {
+      showToast([`Página encontrada (${data?.title || query}), mas sem imagem disponível.`], true);
+      return;
+    }
+    const slug = mediaSlug(clubName);
+    if (mode === "stadium") {
+      await setMediaAsset(`stadium:${slug}`, "stadium", imgUrl);
+      if (data?.title) await setMediaAsset(`stadium_name:${slug}`, "stadium_name", data.title);
+      showToast([`Estádio atualizado via Wikipédia: ${data?.title || clubName}`]);
+    } else {
+      await setMediaAsset(`club_crest:${slug}`, "club_crest", imgUrl);
+      showToast([`Escudo/imagem atualizado via Wikipédia: ${clubName}`]);
+    }
+    renderPreMandateHub();
+    if (DATA) renderAll();
+  } catch (err) {
+    showToast(["Erro ao consultar a Wikipédia (verifique sua conexão)."], true);
+  }
+}
+
+async function importUnofficialMediaDBFile(file) {
+  if (!file) return;
+  try {
+    const txt = await file.text();
+    const raw = JSON.parse(txt);
+    const items = Array.isArray(raw) ? raw : Object.entries(raw).map(([k, v]) => ({ id: k, ...(v || {}) }));
+    let count = 0;
+    for (const item of items) {
+      const keyName = item.id || item.name || item.club;
+      if (!keyName) continue;
+      const slug = mediaSlug(keyName);
+      if (item.crest_url || item.crest || item.logo) {
+        await setMediaAsset(`club_crest:${slug}`, "club_crest", item.crest_url || item.crest || item.logo);
+        count++;
+      }
+      if (item.stadium_url || item.stadium_photo) {
+        await setMediaAsset(`stadium:${slug}`, "stadium", item.stadium_url || item.stadium_photo);
+        count++;
+      }
+      if (item.stadium_name) {
+        await setMediaAsset(`stadium_name:${slug}`, "stadium_name", item.stadium_name);
+      }
+      if (item.display_name) {
+        await setMediaAsset(`club_name:${slug}`, "club_name", item.display_name);
+      }
+    }
+    renderPreMandateHub();
+    if (DATA) renderAll();
+    showToast([`DB Extraoficial importada: ${count} mídias vinculadas no IndexedDB.`]);
+  } catch (err) {
+    showToast(["Arquivo JSON de DB extraoficial inválido."], true);
+  }
 }

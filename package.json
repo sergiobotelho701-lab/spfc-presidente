@@ -1,7 +1,7 @@
 {
-  "name": "spfc-presidente",
-  "version": "9.5.0",
-  "description": "Presidente Tricolor — Simulador Presidencial do São Paulo FC (Desktop Electron)",
+  "name": "mandato-fc",
+  "version": "9.6.0",
+  "description": "Mandato FC — Simulador Presidencial de Futebol (Desktop Electron)",
   "main": "electron/main.cjs",
   "private": true,
   "scripts": {
@@ -13,8 +13,8 @@
     "electron:build:linux": "npm run build && electron-builder --linux dir --x64"
   },
   "build": {
-    "appId": "br.com.spfc.presidentetricolor",
-    "productName": "Presidente Tricolor",
+    "appId": "br.com.mandatofc.simulador",
+    "productName": "Mandato FC",
     "asar": true,
     "directories": {
       "output": "dist-electron",
