@@ -1980,12 +1980,17 @@ def action_update_matchday_prefs(
     matchday_mode: str | None = None,
     auto_goal_replay: bool | None = None,
     matchday_speed: str | None = None,
+    replay_mode: str | None = None,
 ) -> tuple[bool, str]:
     prefs = state.setdefault("ui_prefs", {})
     if matchday_mode in ("live", "fast"):
         prefs["matchday_mode"] = matchday_mode
-    if auto_goal_replay is not None:
+    if replay_mode in ("all", "big", "off"):
+        prefs["replay_mode"] = replay_mode
+        prefs["auto_goal_replay"] = replay_mode != "off"
+    elif auto_goal_replay is not None:
         prefs["auto_goal_replay"] = bool(auto_goal_replay)
+        prefs["replay_mode"] = "all" if auto_goal_replay else "off"
     if matchday_speed in ("1x", "4x", "16x", "key", "fast"):
         prefs["matchday_speed"] = matchday_speed
         if matchday_speed == "fast":

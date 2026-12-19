@@ -26,6 +26,10 @@
     SET_PIECE_CORNER: "Escanteio / Bola Parada",
     BUILDUP_ERROR_PRESS: "Erro na Saída sob Pressão",
     PENALTY: "Pênalti",
+    DISALLOWED_OFFSIDE: "Gol Anulado (Impedimento / VAR)",
+    CHANCE_SAVED: "Grande Chance — Defesa do Goleiro",
+    CHANCE_POST: "Grande Chance — Bola na Trave",
+    CHANCE_WIDE: "Grande Chance — Para Fora",
   };
 
   function clamp(v, lo, hi) {
@@ -1110,6 +1114,19 @@
       colors: ag.side === "att" ? attColors : defColors,
     }));
 
+    // Validação geométrica da linha de impedimento (penúltimo defensor) e bloco compacto (6–8 atrás da bola)
+    const outcome = String(safeSeed.outcome || (arch === "DISALLOWED_OFFSIDE" ? "DISALLOWED_OFFSIDE" : "GOAL")).toUpperCase();
+    const shotFrameIdx = Math.min(frames.length - 1, Math.max(0, Math.floor((goalTime - 0.55) * FPS)));
+    const refFrame = frames[shotFrameIdx] || frames[frames.length - 1];
+    const defXs = [];
+    for (let i = 11; i < 22; i++) {
+      defXs.push(refFrame.p[i][0]);
+    }
+    defXs.sort((a, b) => b - a);
+    const penultimateDefX = defXs.length >= 2 ? defXs[1] : (PITCH_W - 16);
+    const offsideLineX = Number(Math.max(penultimateDefX, refFrame.bx).toFixed(2));
+    const behindBallCount = defXs.filter(x => x >= refFrame.bx - 3.5).length;
+
     return {
       fps: FPS,
       durationSec: totalDuration,
@@ -1118,6 +1135,9 @@
       meta: {
         archetype: arch,
         archetypeLabel: ARCHETYPE_LABELS[arch] || arch,
+        outcome,
+        offsideLineX,
+        compactBlockCount: behindBallCount,
         scoringTeamName: attIsHome ? (safeSeed.homeTeam || "Mandante") : (safeSeed.awayTeam || "Visitante"),
         scorerName: safeSeed.scorerName || scorer.name,
         assisterName: safeSeed.assisterName || "",

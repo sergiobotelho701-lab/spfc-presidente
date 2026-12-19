@@ -217,6 +217,7 @@ def create_initial_infrastructure() -> dict:
         },
         "active_projects": [],    # obras em execução [{project_id, asset, title, months_left, total_months, monthly_payment, financed_debt}]
         "completed_projects": [], # IDs já executados
+        "priority_assets": {},    # ativos priorizados pelo Conselho/CA com desconto real
     }
 
 
@@ -276,13 +277,16 @@ def evaluate_project_eligibility(state: dict, proj: dict) -> dict:
     active_ids = {p["project_id"] for p in infra.get("active_projects", [])}
     active_assets = {p["asset"] for p in infra.get("active_projects", [])}
 
-    upfront = round(proj["cost"] * proj["upfront_pct"], 1)
-    financed = round(proj["cost"] - upfront, 1)
+    prio = (infra.get("priority_assets") or {}).get(proj["asset"])
+    disc_pct = int(prio.get("cost_discount_pct", 0)) if prio else 0
+    eff_cost = round(proj["cost"] * (1.0 - disc_pct / 100.0), 1)
+    upfront = round(eff_cost * proj["upfront_pct"], 1)
+    financed = round(eff_cost - upfront, 1)
 
     can_self_fund = (
         fin.get("salary_delay_months", 0) == 0
         and fin.get("cnd_valid", True)
-        and (fin["cash"] >= proj["cost"] + 25.0 or (net_debt <= 150.0 and fin["cash"] >= upfront + 40.0))
+        and (fin["cash"] >= eff_cost + 25.0 or (net_debt <= 150.0 and fin["cash"] >= upfront + 40.0))
     )
     strong_cash_buffer = (
         fin.get("salary_delay_months", 0) == 0

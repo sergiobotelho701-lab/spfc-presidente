@@ -348,6 +348,20 @@
       ctx.fillText(label, lx, ly + 0.5);
     }
 
+    // Linha tracejada de impedimento (VAR) exclusivamente em lances DISALLOWED_OFFSIDE após desfecho
+    if (String(sim.meta?.outcome || "").toUpperCase() === "DISALLOWED_OFFSIDE" && REPLAY_PLAYER.curTime >= Number(sim.goalTime || 99) - 0.15) {
+      const offX = Number(sim.meta?.offsideLineX || 90);
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = Math.max(2, 0.20 * scale);
+      ctx.beginPath();
+      ctx.moveTo(wx(offX), wy(0));
+      ctx.lineTo(wx(offX), wy(global.PITCH_CONSTANTS_V91.PITCH_H));
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Atualiza scrubber e cronômetro no chrome externo do modal
     const scrub = document.getElementById("replay-scrubber");
     if (scrub) scrub.value = String(Math.round((REPLAY_PLAYER.curTime / sim.durationSec) * 1000));
@@ -377,12 +391,33 @@
 
     if (subEl && ttlEl) {
       const dispTeam = (t) => (typeof getClubDisplayName === "function" ? getClubDisplayName(t) : t);
+      const outcome = String(m.outcome || "GOAL").toUpperCase();
       if (!revealed) {
         const sb = _computeScoreBefore(m.scoreAfter, m.scoringSide);
         const compTag = m.compName ? ` • ${m.compName}` : "";
         subEl.innerHTML = `${escHtml(dispTeam(m.homeTeam))} <b>${escHtml(sb)}</b> ${escHtml(dispTeam(m.awayTeam))} • ${escHtml(minStr)} • Lance em Andamento${escHtml(compTag)}`;
         ttlEl.className = "";
         ttlEl.innerHTML = `▶ Lance em Andamento${m.compName ? ` <span class="muted" style="font-size:13px;font-weight:500">— ${escHtml(m.compName)}</span>` : ""}`;
+      } else if (outcome === "DISALLOWED_OFFSIDE") {
+        const sb = _computeScoreBefore(m.scoreAfter, m.scoringSide);
+        subEl.innerHTML = `${escHtml(dispTeam(m.homeTeam))} <b>${escHtml(sb)}</b> ${escHtml(dispTeam(m.awayTeam))} • ${escHtml(minStr)} • Revisão do VAR`;
+        ttlEl.className = "replay-var-flash";
+        ttlEl.innerHTML = `🚩 VAR: IMPEDIMENTO — GOL ANULADO <span class="muted" style="font-size:13px;font-weight:500">(${escHtml(m.scorerName)})</span>`;
+      } else if (outcome === "SAVED") {
+        const sb = _computeScoreBefore(m.scoreAfter, m.scoringSide);
+        subEl.innerHTML = `${escHtml(dispTeam(m.homeTeam))} <b>${escHtml(sb)}</b> ${escHtml(dispTeam(m.awayTeam))} • ${escHtml(minStr)} • Grande Chance`;
+        ttlEl.className = "";
+        ttlEl.innerHTML = `🧤 Defesa do Goleiro! <span class="muted" style="font-size:13px;font-weight:500">(${escHtml(m.scorerName)})</span>`;
+      } else if (outcome === "POST") {
+        const sb = _computeScoreBefore(m.scoreAfter, m.scoringSide);
+        subEl.innerHTML = `${escHtml(dispTeam(m.homeTeam))} <b>${escHtml(sb)}</b> ${escHtml(dispTeam(m.awayTeam))} • ${escHtml(minStr)} • Grande Chance`;
+        ttlEl.className = "";
+        ttlEl.innerHTML = `🎯 Bola na Trave! <span class="muted" style="font-size:13px;font-weight:500">(${escHtml(m.scorerName)})</span>`;
+      } else if (outcome === "WIDE") {
+        const sb = _computeScoreBefore(m.scoreAfter, m.scoringSide);
+        subEl.innerHTML = `${escHtml(dispTeam(m.homeTeam))} <b>${escHtml(sb)}</b> ${escHtml(dispTeam(m.awayTeam))} • ${escHtml(minStr)} • Grande Chance`;
+        ttlEl.className = "";
+        ttlEl.innerHTML = `↗ Finalização para Fora! <span class="muted" style="font-size:13px;font-weight:500">(${escHtml(m.scorerName)})</span>`;
       } else {
         subEl.innerHTML = `${escHtml(dispTeam(m.homeTeam))} <b>${escHtml(m.scoreAfter)}</b> ${escHtml(dispTeam(m.awayTeam))} • ${escHtml(minStr)} • ${escHtml(m.archetypeLabel)}`;
         ttlEl.className = "replay-goal-flash";
@@ -597,4 +632,208 @@
   global.scrubReplay = scrubReplay;
   global.jumpToReplayTime = jumpToReplayTime;
   global.findReplaySeedById = findReplaySeedById;
+
+  // ==========================================================================
+  // DISPUTA DE PÊNALTIS VISUAL 2D (MESMO <canvas>) — ALPHA 10.0
+  // ==========================================================================
+  const PEN_STATE = {
+    rep: null,
+    kicks: [],
+    idx: 0,
+    phaseT: 0,
+    speed: 1.0,
+    rafId: null,
+    lastTs: 0,
+    onClose: null,
+    done: false,
+  };
+
+  function _drawPenaltyCanvas(k, pT) {
+    const cv = document.getElementById("penalty-shootout-canvas");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // Gramado da grande área
+    ctx.fillStyle = "#0e3b22";
+    ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 === 0 ? "#124227" : "#154c2e";
+      ctx.fillRect((W / 8) * i, 0, W / 8, H);
+    }
+
+    // Linha do gol + trave + rede
+    const goalY = 58;
+    const goalW = 290, goalX = (W - goalW) / 2;
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(goalX, 18, goalW, goalY - 18);
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 1;
+    for (let x = goalX + 18; x < goalX + goalW; x += 18) {
+      ctx.beginPath(); ctx.moveTo(x, 18); ctx.lineTo(x, goalY); ctx.stroke();
+    }
+    for (let y = 30; y < goalY; y += 14) {
+      ctx.beginPath(); ctx.moveTo(goalX, y); ctx.lineTo(goalX + goalW, y); ctx.stroke();
+    }
+
+    // Área penal e marca da cal
+    ctx.strokeStyle = "rgba(255,255,255,0.72)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(W / 2 - 260, goalY, 520, 260);
+    ctx.beginPath();
+    ctx.arc(W / 2, 230, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#fff";
+    ctx.fill();
+
+    const hashSeed = k ? (String(k.kicker || "X").charCodeAt(0) + (k.round || 1) * 17) : 7;
+    const shotSide = (hashSeed % 2 === 0) ? -1 : 1;
+    const scored = k ? Boolean(k.scored) : false;
+    const diveSide = scored ? -shotSide : shotSide;
+
+    // Animação: 0..0.45 corrida, 0.45..0.82 chute+mergulho, 0.82..1.0 resultado
+    const runP = clamp(pT / 0.45, 0, 1);
+    const shotP = clamp((pT - 0.45) / 0.37, 0, 1);
+
+    // Goleiro
+    const gkX = W / 2 + diveSide * shotP * 112;
+    const gkY = goalY + 14;
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath(); ctx.arc(gkX, gkY, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#111"; ctx.lineWidth = 2; ctx.stroke();
+
+    // Batedor
+    const takerX = W / 2 + 12 * (1 - runP);
+    const takerY = 290 - runP * 54;
+    ctx.fillStyle = k && k.team === "SPFC" ? (getComputedStyle(document.documentElement).getPropertyValue("--red").trim() || "#d91e2a") : "#3b82f6";
+    ctx.beginPath(); ctx.arc(takerX, takerY, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+
+    // Bola
+    const targetX = W / 2 + shotSide * (scored ? 118 : 96);
+    const targetY = scored ? (goalY - 18) : (goalY + 18);
+    const bx = W / 2 + (targetX - W / 2) * shotP;
+    const by = 230 + (targetY - 230) * shotP;
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5; ctx.stroke();
+
+    if (pT >= 0.80 && k) {
+      ctx.fillStyle = scored ? "rgba(56,193,114,0.92)" : "rgba(239,83,80,0.92)";
+      ctx.fillRect(W / 2 - 110, H - 56, 220, 36);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 16px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(scored ? "⚽ GOL!" : "🧤 DEFENDEU / PERDEU!", W / 2, H - 32);
+    }
+  }
+
+  function _renderPenaltyScoreboard() {
+    const el = document.getElementById("penalty-dots-board");
+    if (!el || !PEN_STATE.rep) return;
+    const dispTeam = (t) => (typeof getClubDisplayName === "function" ? getClubDisplayName(t) : t);
+    const shown = PEN_STATE.kicks.slice(0, PEN_STATE.done ? PEN_STATE.kicks.length : PEN_STATE.idx + (PEN_STATE.phaseT >= 0.80 ? 1 : 0));
+    const spKicks = shown.filter(x => x.team === "SPFC");
+    const opKicks = shown.filter(x => x.team === "OPP");
+    const dots = (arr) => arr.map(x => `<span style="display:inline-block;width:14px;height:14px;border-radius:50%;margin:0 3px;background:${x.scored ? "#38c172" : "#ef5350"};border:1px solid rgba(255,255,255,0.45)"></span>`).join("");
+    const spLabel = dispTeam(PEN_STATE.rep.home ? PEN_STATE.rep.home_team : PEN_STATE.rep.away_team);
+    const opLabel = dispTeam(PEN_STATE.rep.home ? PEN_STATE.rep.away_team : PEN_STATE.rep.home_team);
+    const spGoals = spKicks.filter(x => x.scored).length;
+    const opGoals = opKicks.filter(x => x.scored).length;
+    const curK = PEN_STATE.kicks[PEN_STATE.idx];
+    el.innerHTML = `
+      <div class="between" style="gap:12px;flex-wrap:wrap;padding:8px 10px;background:var(--bg-panel-deep);border-radius:6px;border:1px solid var(--border)">
+        <div><b>${escHtml(spLabel)}</b> <b class="num" style="font-size:18px;margin:0 6px">${spGoals}</b> ${dots(spKicks)}</div>
+        <span class="muted" style="font-size:12px">${PEN_STATE.done ? "DISPUTA ENCERRADA" : (curK ? `Batedor: <b>${escHtml(curK.kicker)}</b>` : "")}</span>
+        <div>${dots(opKicks)} <b class="num" style="font-size:18px;margin:0 6px">${opGoals}</b> <b>${escHtml(opLabel)}</b></div>
+      </div>`;
+  }
+
+  function _tickPenalty(ts) {
+    if (PEN_STATE.done) return;
+    if (!PEN_STATE.lastTs) PEN_STATE.lastTs = ts;
+    const dt = Math.min(0.05, (ts - PEN_STATE.lastTs) / 1000);
+    PEN_STATE.lastTs = ts;
+    PEN_STATE.phaseT += dt * 0.55 * PEN_STATE.speed;
+    const k = PEN_STATE.kicks[PEN_STATE.idx];
+    _drawPenaltyCanvas(k, PEN_STATE.phaseT);
+    _renderPenaltyScoreboard();
+    if (PEN_STATE.phaseT >= 1.15) {
+      PEN_STATE.phaseT = 0;
+      PEN_STATE.idx++;
+      if (PEN_STATE.idx >= PEN_STATE.kicks.length) {
+        PEN_STATE.done = true;
+        _renderPenaltyScoreboard();
+        return;
+      }
+    }
+    PEN_STATE.rafId = requestAnimationFrame(_tickPenalty);
+  }
+
+  function openPenaltyShootoutModal(rep, onCloseCallback = null) {
+    const modal = document.getElementById("modal-goal-replay");
+    const body = document.getElementById("goal-replay-modal-body");
+    if (!modal || !body || !rep || !Array.isArray(rep.penalty_kicks) || !rep.penalty_kicks.length) return;
+    stopLoop();
+    if (PEN_STATE.rafId) cancelAnimationFrame(PEN_STATE.rafId);
+    PEN_STATE.rep = rep;
+    PEN_STATE.kicks = rep.penalty_kicks;
+    PEN_STATE.idx = 0;
+    PEN_STATE.phaseT = 0;
+    PEN_STATE.speed = 1.0;
+    PEN_STATE.lastTs = 0;
+    PEN_STATE.done = false;
+    PEN_STATE.onClose = onCloseCallback;
+
+    body.innerHTML = `
+      <div class="modal-hdr" style="padding-bottom:8px;margin-bottom:8px">
+        <div>
+          <h3 style="margin:0;font-size:18px">🎯 Disputa de Pênaltis</h3>
+          <div class="muted" style="font-size:11.5px">Cobranças alternadas • ${escHtml(rep.comp_name || "Mata-Mata")}</div>
+        </div>
+        <button class="icon-close" onclick="closePenaltyShootout()">✕</button>
+      </div>
+      <div id="penalty-dots-board" style="margin-bottom:8px"></div>
+      <div class="replay-canvas-wrap" style="display:flex;justify-content:center;background:#0a1d13;border-radius:8px;padding:8px">
+        <canvas id="penalty-shootout-canvas" width="760" height="360" style="max-width:100%;height:auto;border-radius:6px"></canvas>
+      </div>
+      <div class="between mt10" style="gap:8px;flex-wrap:wrap">
+        <div class="flex-row" style="gap:6px">
+          <button class="fm-btn sm" onclick="PEN_STATE_SPEED(1)">1x</button>
+          <button class="fm-btn sm" onclick="PEN_STATE_SPEED(2.2)">⚡ 2x</button>
+        </div>
+        <div class="flex-row" style="gap:6px">
+          <button class="fm-btn sm" onclick="skipPenaltyShootout()">Pular p/ Resultado</button>
+          <button class="fm-btn sm primary" onclick="closePenaltyShootout()">Fechar</button>
+        </div>
+      </div>`;
+    modal.classList.add("show");
+    _renderPenaltyScoreboard();
+    _drawPenaltyCanvas(PEN_STATE.kicks[0], 0);
+    PEN_STATE.rafId = requestAnimationFrame(_tickPenalty);
+  }
+
+  function skipPenaltyShootout() {
+    if (PEN_STATE.rafId) { cancelAnimationFrame(PEN_STATE.rafId); PEN_STATE.rafId = null; }
+    PEN_STATE.done = true;
+    PEN_STATE.idx = Math.max(0, PEN_STATE.kicks.length - 1);
+    PEN_STATE.phaseT = 1.0;
+    _renderPenaltyScoreboard();
+    _drawPenaltyCanvas(PEN_STATE.kicks[PEN_STATE.idx], 1.0);
+  }
+
+  function closePenaltyShootout() {
+    if (PEN_STATE.rafId) { cancelAnimationFrame(PEN_STATE.rafId); PEN_STATE.rafId = null; }
+    const modal = document.getElementById("modal-goal-replay");
+    if (modal) modal.classList.remove("show");
+    const cb = PEN_STATE.onClose;
+    PEN_STATE.onClose = null;
+    if (typeof cb === "function") cb();
+  }
+
+  global.openPenaltyShootoutModal = openPenaltyShootoutModal;
+  global.closePenaltyShootout = closePenaltyShootout;
+  global.skipPenaltyShootout = skipPenaltyShootout;
+  global.PEN_STATE_SPEED = (s) => { PEN_STATE.speed = Number(s) || 1.0; };
 })(typeof window !== "undefined" ? window : globalThis);

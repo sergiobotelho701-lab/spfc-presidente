@@ -44,7 +44,7 @@ const CAB_CAT_LABELS = {
 
 const SCREEN_META = {
   home: { title: "Início", tabs: [["resumo", "Visão Geral"], ["noticias", "Bastidores & Diário"]] },
-  inbox: { title: "Caixa de Entrada", tabs: [["mensagens", "Mensagens & Pendências"], ["feed", "Rede Social (@SaoPauloFC)"]] },
+  inbox: { title: "Caixa de Entrada", tabs: [["mensagens", "Mensagens & Pendências"], ["feed", "Rede Social"]] },
   calendario: { title: "Calendário", tabs: [["mensal", "Calendário Mês a Mês"], ["lista", "Todos os Jogos do Ano"]] },
   conselho: { title: "Conselho Deliberativo", tabs: [["parlamento", "Parlamento (260)"], ["lista", "Busca Nominal & Mesa"], ["votacoes", "Atas de Votações"]] },
   poderes: { title: "Poderes & Diretoria", tabs: [["ca", "Conselho de Administração"], ["executiva", "Diretoria Executiva"], ["sociais", "Diretorias Sociais"], ["orgaos", "Consultivo & Fiscal"]] },
@@ -54,13 +54,20 @@ const SCREEN_META = {
     hideSubbar: true,
     tabs: [
       ["visao", "Visão Geral & Fluxo"],
-      ["dividas", "Dívidas, FIDC & Comercial"],
+      ["dividas", "Dívidas"],
       ["glossario", "Glossário & Regras"],
+    ],
+  },
+  comercial: {
+    title: "Marketing & Comercial",
+    tabs: [
+      ["painel", "Rating Comercial & Patrocínios"],
+      ["camisa_estadio", "Camisa, Estádio & Shows"],
     ],
   },
   infraestrutura: {
     title: "Infraestrutura do Clube",
-    tabs: [["ativos", "MorumBIS, CT & Cotia"], ["obras", "Projetos & Megaobras"]],
+    tabs: [["ativos", "Estádio, CT & Base"], ["obras", "Projetos & Megaobras"]],
   },
   elenco: { title: "Elenco Profissional", tabs: [["plantel", "Plantel & Gestão Ativa"], ["artilharia", "Artilharia & Gols"], ["contratos", "Contratos & Renovações"], ["dm", "Departamento Médico (DM)"]] },
   tecnico: {
@@ -75,9 +82,9 @@ const SCREEN_META = {
   competicoes: {
     title: "Competições",
     tabs: [
-      ["brasileirao", "Brasileirão"],
-      ["paulistao", "Paulistão"],
-      ["copa_brasil", "Copa do Brasil"],
+      ["brasileirao", "Liga Nacional"],
+      ["paulistao", "Campeonato Estadual"],
+      ["copa_brasil", "Copa Nacional"],
       ["continental", "Continental"],
       ["arquivo", "Arquivo Histórico"],
     ],
@@ -97,7 +104,7 @@ const SCREEN_META = {
       ["liderancas", "Lideranças & Ingressos"],
     ],
   },
-  cotia: { title: "Base de Cotia", tabs: [["academia", "Safra Sub-20, Assédio & Diretrizes"]] },
+  cotia: { title: "Base & Formação", tabs: [["academia", "Safra Sub-20, Assédio & Diretrizes"]] },
 };
 
 // ---------------- Glossário de Tooltips (exclusivamente em hover) ----------------
@@ -1671,6 +1678,7 @@ function renderAll() {
   else if (SCREEN === "poderes") root.innerHTML = viewPoderes(curSub);
   else if (SCREEN === "estatuto") root.innerHTML = viewEstatuto(curSub);
   else if (SCREEN === "financas") root.innerHTML = viewFinancas(curSub);
+  else if (SCREEN === "comercial") root.innerHTML = viewComercial(curSub);
   else if (SCREEN === "infraestrutura") root.innerHTML = viewInfraestrutura(curSub);
   else if (SCREEN === "elenco") root.innerHTML = viewElenco(curSub);
   else if (SCREEN === "tecnico") root.innerHTML = viewTecnico(curSub);
@@ -3537,7 +3545,7 @@ function viewFinancas(sub) {
   // Barra de abas horizontal compacta (padrão Poderes & Diretoria) + resumo macro/rating
   const tabsBar = `<div class="fin-subtabs">
     <button class="fin-subtab ${activeTab === "visao" ? "active" : ""}" onclick="setSubTab('visao')">Visão Geral &amp; Fluxo</button>
-    <button class="fin-subtab ${activeTab === "dividas" ? "active" : ""}" onclick="setSubTab('dividas')">Dívidas, FIDC &amp; Comercial</button>
+    <button class="fin-subtab ${activeTab === "dividas" ? "active" : ""}" onclick="setSubTab('dividas')">Dívidas</button>
     <button class="fin-subtab ${activeTab === "glossario" ? "active" : ""}" onclick="setSubTab('glossario')">Glossário &amp; Regras</button>
     <div style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11px;white-space:nowrap">
       <span class="tag-pill ${rat.tone}" data-tip-key="rating">Rating ${rat.grade}</span>
@@ -3789,9 +3797,31 @@ function viewFinancas(sub) {
             </div>
           </div>
         </div>
-      </div>
+      </div>`;
+  }
 
-      <!-- NOVO BLOCO v5: RATING COMERCIAL (CONFIANÇA × RELEVÂNCIA) -->
+  // ========================================================================
+  // ABA 1 (PADRÃO): VISÃO GERAL & FLUXO
+  // ========================================================================
+  return viewFinancasVisao(finHeader, alertsHtml);
+}
+
+// ==========================================================================
+// TELA DEDICADA: MARKETING & COMERCIAL (SEPARADA DE DÍVIDAS — ALPHA 10.0)
+// ==========================================================================
+function viewComercial(sub) {
+  const s = DATA.state, c = DATA.computed;
+  const rc = c.commercial_rating;
+  const com = s.commercial;
+  const stadiumLbl = typeof getStadiumDisplayName === "function" ? getStadiumDisplayName("São Paulo") : "Estádio";
+  const allSpots = [
+    ...com.shirt_spots.map(x => ({ ...x, category: "shirt", cat_label: "Camisa" })),
+    ...com.stadium_spots.map(x => ({ ...x, category: "stadium", cat_label: stadiumLbl })),
+  ];
+  const selSp = SELECTED_SPOT ? allSpots.find(x => x.category === SELECTED_SPOT.category && x.id === SELECTED_SPOT.id) : allSpots.find(x => !x.sponsor) || allSpots[0];
+
+  return `
+      <!-- RATING COMERCIAL (CONFIANÇA × RELEVÂNCIA) -->
       <div class="fm-panel" style="margin-bottom:12px">
         <div class="fm-panel-hdr">
           <span class="fm-panel-title">${tip("Rating Comercial — Confiança Geral × Relevância Nacional", "rc", true)}</span>
@@ -3943,7 +3973,7 @@ function viewFinancas(sub) {
           </div>
 
           <div class="fm-panel">
-            <div class="fm-panel-hdr"><span class="fm-panel-title">Shows Realizados no MorumBIS (${s.season})</span></div>
+            <div class="fm-panel-hdr"><span class="fm-panel-title">Shows Realizados — ${esc(stadiumLbl)} (${s.season})</span></div>
             <div class="fm-panel-body">
               ${com.shows_history.length ? com.shows_history.map(sh => `
                 <div class="factor-row"><span>${fmtDateBR(sh.date)} • <b>${esc(sh.act)}</b></span><b class="num f-pos">+${fmtM(sh.fee)}</b></div>
@@ -3952,11 +3982,15 @@ function viewFinancas(sub) {
           </div>
         </div>
       </div>`;
-  }
+}
 
-  // ========================================================================
-  // ABA 1 (PADRÃO): VISÃO GERAL & FLUXO (EXERCÍCIOS + YoY + GRÁFICOS + DRE/BALANÇO + ORÇAMENTO CD)
-  // ========================================================================
+// ========================================================================
+// ABA 1 (PADRÃO): VISÃO GERAL & FLUXO (EXERCÍCIOS + YoY + GRÁFICOS + DRE/BALANÇO + ORÇAMENTO CD)
+// ========================================================================
+function viewFinancasVisao(finHeader, alertsHtml) {
+  const s = DATA.state, c = DATA.computed, fin = s.finance, b = c.budget_summary, eff = c.budget_effects, bw = fin.budget_window;
+  const ilc = c.ilc, bal = c.balance_sheet, dre = c.dre_summary, pb = c.payroll_breakdown, rat = c.credit_rating;
+  const dserv = c.debt_service, rc = c.commercial_rating;
   const finHistMap = fin.financial_history || {};
   const histYears = Object.keys(finHistMap).map(Number).filter(n => !Number.isNaN(n)).sort((a, b) => a - b);
   const validFinYear = (FIN_YEAR !== "current" && finHistMap[String(FIN_YEAR)]) ? String(FIN_YEAR) : "current";
@@ -4461,7 +4495,21 @@ function viewInfraestrutura(sub) {
   const aCot = infra.assets.cfa_cotia || {};
   const activeProjs = infra.active_projects || [];
 
-  const activeBanner = activeProjs.length ? `<div class="fm-panel" style="margin-bottom:12px">
+  const prioEntries = Object.values(infra.priority_assets || {});
+  const prioBanner = prioEntries.length ? `<div class="fm-panel" style="margin-bottom:12px;border-color:rgba(56,193,114,0.45)">
+    <div class="fm-panel-hdr" style="background:rgba(56,193,114,0.08)">
+      <span class="fm-panel-title">★ Pauta Prioritária do Conselho (${prioEntries.length})</span>
+      <span class="tag-pill good">Efeito Ativo</span>
+    </div>
+    <div class="fm-panel-body">
+      ${prioEntries.map(pr => `<div class="between" style="padding:4px 0">
+        <span><b>${esc(pr.asset === "morumbis" ? (typeof getStadiumDisplayName === "function" ? getStadiumDisplayName("São Paulo") : "Estádio") : pr.asset)}</b> — ${esc(pr.label || "Prioridade")}</span>
+        <span class="tag-pill good">-${pr.cost_discount_pct || 10}% custo • -${pr.time_discount_months || 1} mês em obras</span>
+      </div>`).join("")}
+    </div>
+  </div>` : "";
+
+  const activeBanner = prioBanner + (activeProjs.length ? `<div class="fm-panel" style="margin-bottom:12px">
     <div class="fm-panel-hdr"><span class="fm-panel-title">Obras em Execução (${activeProjs.length})</span><span class="tag-pill warn">Em Andamento</span></div>
     <div class="fm-panel-body">
       ${activeProjs.map(ap => {
@@ -4475,7 +4523,7 @@ function viewInfraestrutura(sub) {
         </div>`;
       }).join("")}
     </div>
-  </div>` : "";
+  </div>` : "");
 
   if (sub === "obras") {
     const tierLbl = { pontual: ["blue", "Reforma Pontual"], media: ["good", "Modernização"], estrutural: ["warn", "Estrutural"], megaobra: ["bad", "MEGAOBRA (Alta Barreira)"] };

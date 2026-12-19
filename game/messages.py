@@ -848,6 +848,20 @@ def reply_message(state: dict, msg_id: int, choice_id: str) -> tuple[bool, str]:
                     y["satisfaction"] = min(96, int(y.get("satisfaction", 75)) + 4)
             elif role == "estadio":
                 state["football"]["pitch_condition"] = min(98, int(state["football"].get("pitch_condition", 88)) + 3)
+                infra = state.setdefault("infrastructure", {})
+                prios = infra.setdefault("priority_assets", {})
+                prios["morumbis"] = {
+                    "asset": "morumbis",
+                    "label": "Pauta Prioritária do Conselho",
+                    "since": state.get("date", ""),
+                    "cost_discount_pct": 10,
+                    "time_discount_months": 1,
+                }
+                note = f"Estádio incluído na pauta prioritária de Infraestrutura! (-10% custo e -1 mês em obras na aba Infraestrutura; +3 Governança, +3 gramado)."
+                msg["read"] = True
+                msg["status"] = "respondida"
+                msg["reply_note"] = note
+                return True, note
             note = f"Diretriz de {msg['sender_name']} acolhida (+3 Governança, +1,5 Confiança Geral)."
         else:
             if role == "futebol":

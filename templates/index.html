@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181518' stroke='%23d4af37' stroke-width='2'/%3E%3Crect x='4' y='12' width='24' height='16' rx='2' fill='%23a81622'/%3E%3Crect x='14' y='12' width='4' height='16' fill='%23d4af37'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="./static/css/theme.css?v=9.8" />
+<link rel="stylesheet" href="./static/css/theme.css?v=10.0" />
 </head>
 <body>
 <div class="fm-shell">
@@ -21,7 +21,7 @@
         <div class="crest-stripes"><i class="r"></i><i class="w"></i><i class="b"></i></div>
       </div>
       <div class="sb-club-txt">
-        <div class="sb-club-name">Tricolor Paulista</div>
+        <div class="sb-club-name">Clube Paulista</div>
         <div class="sb-club-role">Presidência</div>
       </div>
     </div>
@@ -59,6 +59,10 @@
       <button class="sb-item" data-screen="financas">
         <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M3 19h18v2H3v-2zm2-2V9h3v8H5zm5 0V5h3v12h-3zm5 0v-6h3v6h-3z"/></svg></span>
         <span>Finanças &amp; Orçamento</span>
+      </button>
+      <button class="sb-item" data-screen="comercial">
+        <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-1.18c-1.56-.32-2.75-1.39-2.85-2.82h1.9c.11.71.69 1.25 1.95 1.25 1.22 0 1.85-.55 1.85-1.26 0-.7-.5-1.12-2.16-1.5-2.17-.5-3.29-1.37-3.29-3.03 0-1.45 1.07-2.55 2.6-2.9V4h2v1.57c1.43.31 2.42 1.27 2.55 2.62h-1.88c-.13-.65-.63-1.14-1.67-1.14-1.08 0-1.68.48-1.68 1.18 0 .68.58 1.02 2.24 1.43 2.09.51 3.21 1.38 3.21 3.09 0 1.56-1.12 2.71-2.77 3.05V17z"/></svg></span>
+        <span>Comercial</span>
       </button>
       <button class="sb-item" data-screen="infraestrutura">
         <span class="sb-ico"><svg viewBox="0 0 24 24"><path d="M4 10c0-3.3 3.6-6 8-6s8 2.7 8 6v8h-3v-5H7v5H4v-8zm3-1h10c-.6-1.8-2.6-3-5-3s-4.4 1.2-5 3zm2 6h6v3H9v-3z"/></svg></span>
@@ -101,16 +105,17 @@
 
   <!-- COLUNA PRINCIPAL -->
   <div class="fm-main-wrap">
-    <!-- TOPBAR GRADIENTE CARMIM -->
+    <!-- TOPBAR -->
     <header class="fm-topbar">
       <div class="tb-left">
+        <button class="mobile-menu-btn" id="btn-mobile-menu" title="Menu" onclick="document.body.classList.toggle('sb-open')">☰</button>
         <div class="tb-arrows">
           <button id="btn-back" title="Voltar" onclick="navBack()">←</button>
           <button id="btn-fwd" title="Avançar" onclick="navForward()">→</button>
         </div>
         <div id="tb-club-crest">
           <div class="spfc-crest md">
-            <div class="crest-top">SPFC</div>
+            <div class="crest-top">CPL</div>
             <div class="crest-stripes"><i class="r"></i><i class="w"></i><i class="b"></i></div>
           </div>
         </div>
@@ -209,11 +214,11 @@
   <div class="modal-card goal-replay-modal-card" id="goal-replay-modal-body"></div>
 </div>
 
-<script src="./static/js/storage_media.js?v=9.8.1"></script>
-<script src="./static/js/psychology_ui.js?v=9.8.1"></script>
-<script src="./static/js/goal_replay_engine.js?v=9.8.1"></script>
-<script src="./static/js/goal_replay_canvas.js?v=9.8.1"></script>
-<script src="./static/js/matchday_live.js?v=9.8.1"></script>
-<script src="./static/js/app.js?v=9.8.1"></script>
+<script src="./static/js/storage_media.js?v=10.0"></script>
+<script src="./static/js/psychology_ui.js?v=10.0"></script>
+<script src="./static/js/goal_replay_engine.js?v=10.0"></script>
+<script src="./static/js/goal_replay_canvas.js?v=10.0"></script>
+<script src="./static/js/matchday_live.js?v=10.0"></script>
+<script src="./static/js/app.js?v=10.0"></script>
 </body>
 </html>

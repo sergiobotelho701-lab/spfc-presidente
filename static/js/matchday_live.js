@@ -162,12 +162,15 @@
       </div>`;
     }).join("");
 
+    const dispTeam = (t) => (typeof global.getClubDisplayName === "function" ? global.getClubDisplayName(t) : t);
+    const replayMode = getAppData()?.state?.ui_prefs?.replay_mode || (CAMAROTE.autoReplay ? "all" : "off");
     const penHtml = (isFT && Array.isArray(rep.penalty_kicks) && rep.penalty_kicks.length)
-      ? `<div class="fm-panel" style="margin-top:8px"><div class="fm-panel-hdr"><span class="fm-panel-title">Disputa de Pênaltis</span><span class="tag-pill warn">${rep.penalties_ha ? `${rep.penalties_ha[0]} × ${rep.penalties_ha[1]}` : ""}</span></div>
+      ? `<div class="fm-panel" style="margin-top:8px"><div class="fm-panel-hdr"><span class="fm-panel-title">Disputa de Pênaltis</span><div class="flex-row" style="gap:6px"><button class="fm-btn sm primary" onclick="openPenaltyShootoutModal(window.__LAST_CAM_MATCH__)">🎯 Ver Disputa 2D</button><span class="tag-pill warn">${rep.penalties_ha ? `${rep.penalties_ha[0]} × ${rep.penalties_ha[1]}` : ""}</span></div></div>
           <div class="fm-panel-body" style="display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px">
-            ${rep.penalty_kicks.map(pk => `<span class="tag-pill ${pk.scored ? "good" : "bad"}">${pk.round}ª ${pk.team === "SPFC" ? "SP" : "Rival"}: ${escHtml(pk.kicker.split(" ").pop())} ${pk.scored ? "✓" : "✕"}</span>`).join("")}
+            ${rep.penalty_kicks.map(pk => `<span class="tag-pill ${pk.scored ? "good" : "bad"}">${pk.round}ª ${pk.team === "SPFC" ? "Clube" : "Rival"}: ${escHtml(pk.kicker.split(" ").pop())} ${pk.scored ? "✓" : "✕"}</span>`).join("")}
           </div></div>`
       : "";
+    global.__LAST_CAM_MATCH__ = rep;
 
     body.innerHTML = `
       <div class="cam-header">
@@ -175,17 +178,23 @@
           <div class="muted" style="font-size:11.5px">${escHtml(rep.comp_name)} • Pressão do Jogo: <b>${Math.round((rep.match_pressure || 0.5) * 100)}%</b></div>
           <div class="flex-row" style="gap:8px;flex-wrap:wrap;align-items:center">
             <span class="tag-pill ${pTone}">Pulso do Estádio: ${escHtml(pulse)}</span>
-            <label class="cam-auto-lbl"><input type="checkbox" ${CAMAROTE.autoReplay ? "checked" : ""} onchange="toggleCamaroteAutoReplay(this.checked)" /> Auto-Replay 2D</label>
+            <label class="cam-auto-lbl" title="Preferência de Replay 2D">Replay:
+              <select style="background:#1c171c;color:#fff;border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:11px" onchange="setCamaroteReplayMode(this.value)">
+                <option value="all" ${replayMode === "all" ? "selected" : ""}>Automático</option>
+                <option value="big" ${replayMode === "big" ? "selected" : ""}>Jogos Grandes</option>
+                <option value="off" ${replayMode === "off" ? "selected" : ""}>Pular Direto</option>
+              </select>
+            </label>
             <button type="button" class="icon-close" title="Fechar Visão de Camarote" onclick="finishCamarote(false)">✕</button>
           </div>
         </div>
         <div class="cam-scoreboard">
-          <div class="cam-team right"><span>${escHtml(rep.home_team)}</span>${homeCrest}</div>
+          <div class="cam-team right"><span>${escHtml(dispTeam(rep.home_team))}</span>${homeCrest}</div>
           <div class="cam-score-center">
             <div class="cam-score num">${curHome} × ${curAway}</div>
             <div class="cam-clock ${isFT ? "ft" : ""}">${clockTxt}</div>
           </div>
-          <div class="cam-team left">${awayCrest}<span>${escHtml(rep.away_team)}</span></div>
+          <div class="cam-team left">${awayCrest}<span>${escHtml(dispTeam(rep.away_team))}</span></div>
         </div>
         <div class="cam-controls between" style="flex-wrap:wrap;gap:8px">
           <div class="flex-row" style="gap:5px;flex-wrap:wrap">
@@ -287,6 +296,11 @@
     if (CAMAROTE.curMin >= CAMAROTE.maxMin) {
       CAMAROTE.playing = false;
       renderCamaroteBody();
+      const rm = getAppData()?.state?.ui_prefs?.replay_mode || "all";
+      if (rm !== "off" && Array.isArray(rep.penalty_kicks) && rep.penalty_kicks.length && !CAMAROTE.shownReplays.has("__pen__") && typeof global.openPenaltyShootoutModal === "function") {
+        CAMAROTE.shownReplays.add("__pen__");
+        global.openPenaltyShootoutModal(rep, () => renderCamaroteBody());
+      }
       return;
     }
 
@@ -417,4 +431,17 @@
   global.toggleCamaroteAutoReplay = toggleCamaroteAutoReplay;
   global.finishCamarote = finishCamarote;
   global.renderMomentumSvgHtml = renderMomentumSvgHtml;
+  global.setCamaroteReplayMode = function (mode) {
+    const m = ["all", "big", "off"].includes(mode) ? mode : "all";
+    CAMAROTE.autoReplay = m !== "off";
+    const d = getAppData();
+    if (d?.state) {
+      d.state.ui_prefs = d.state.ui_prefs || {};
+      d.state.ui_prefs.replay_mode = m;
+      d.state.ui_prefs.auto_goal_replay = m !== "off";
+    }
+    if (typeof global.api === "function") {
+      global.api("/api/action", { kind: "update_matchday_prefs", replay_mode: m, auto_goal_replay: m !== "off" }).catch(() => {});
+    }
+  };
 })(typeof window !== "undefined" ? window : globalThis);

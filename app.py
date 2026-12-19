@@ -1,4 +1,4 @@
-"""Servidor web local (Flask) v9.5 para o simulador Presidente Tricolor — SPFC."""
+"""Servidor web local (Flask) Alpha 10.0 para o simulador Mandato FC."""
 
 import logging
 import os
@@ -408,74 +408,9 @@ def index():
 def api_health():
     return jsonify({
         "ok": True,
-        "version": "9.8",
+        "version": "10.0",
         "desktop": os.environ.get("SPFC_DESKTOP") == "1",
     })
-
-
-def _wiki_fetch_json(url: str) -> dict:
-    import json as _json
-    import urllib.request
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "MandatoFC/9.8 (https://github.com/sergiobotelho701-lab/spfc-presidente)",
-            "Accept": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=8) as resp:
-        return _json.loads(resp.read().decode("utf-8"))
-
-
-def _wiki_search_and_image(query: str, lang: str = "pt") -> dict | None:
-    import urllib.parse
-    q_enc = urllib.parse.quote(query)
-    search_url = (
-        f"https://{lang}.wikipedia.org/w/api.php"
-        f"?action=query&list=search&srsearch={q_enc}&srlimit=3&format=json"
-    )
-    try:
-        sdata = _wiki_fetch_json(search_url)
-    except Exception:
-        return None
-    hits = (sdata.get("query") or {}).get("search") or []
-    for hit in hits:
-        title = hit.get("title") or ""
-        if not title:
-            continue
-        t_enc = urllib.parse.quote(title)
-        info_url = (
-            f"https://{lang}.wikipedia.org/w/api.php"
-            f"?action=query&titles={t_enc}&prop=pageimages|info"
-            f"&piprop=thumbnail|original&pithumbsize=640&inprop=url&redirects=1&format=json"
-        )
-        try:
-            idata = _wiki_fetch_json(info_url)
-        except Exception:
-            continue
-        pages = ((idata.get("query") or {}).get("pages") or {}).values()
-        for pg in pages:
-            img = (pg.get("thumbnail") or {}).get("source") or (pg.get("original") or {}).get("source")
-            if img:
-                return {
-                    "ok": True,
-                    "title": pg.get("title") or title,
-                    "image_url": img,
-                    "page_url": pg.get("fullurl") or "",
-                    "lang": lang,
-                }
-    return None
-
-
-@app.route("/api/wiki_lookup", methods=["GET"])
-def api_wiki_lookup():
-    q = (request.args.get("q") or "").strip()
-    if not q:
-        return jsonify({"ok": False, "error": "Consulta vazia."}), 400
-    res = _wiki_search_and_image(q, "pt") or _wiki_search_and_image(q, "en")
-    if not res:
-        return jsonify({"ok": False, "error": f"Nenhuma imagem encontrada na Wikipédia para '{q}'."}), 404
-    return jsonify(res)
 
 
 @app.route("/api/state", methods=["GET"])
@@ -691,6 +626,7 @@ def api_action():
             body.get("matchday_mode"),
             body.get("auto_goal_replay"),
             body.get("matchday_speed"),
+            body.get("replay_mode"),
         ); msgs = [m] if m else []
     elif kind == "import_rival_squads":
         ok, m = engine.action_import_rival_squads(STATE, body.get("squads", {})); msgs = [m]
@@ -707,5 +643,5 @@ if __name__ == "__main__":
         flask.cli.show_server_banner = lambda *a, **kw: None
         logging.getLogger("werkzeug").setLevel(logging.ERROR)
     else:
-        print(f"=== PRESIDENTE TRICOLOR v9.5 — http://127.0.0.1:{port} ===", flush=True)
+        print(f"=== MANDATO FC Alpha 10.0 — http://127.0.0.1:{port} ===", flush=True)
     app.run(host=host, port=port, debug=False, use_reloader=False, threaded=True)

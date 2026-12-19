@@ -154,173 +154,124 @@ async function deleteMediaAsset(key) {
   await idbDelete("media_assets", key);
 }
 
-// ---------------- Catálogo de Identidades (Nomes Fictícios Steam-Safe + DB Oficial 1-Clique + Cores) ----------------
+// ---------------- Catálogo de Identidades (Base Padrão Fictícia — Neutra para Steam) ----------------
 const CLUB_BRAND_CATALOG = {
   "São Paulo": {
-    fakeName: "Tricolor Paulista", fakeAbbr: "MFC",
-    officialName: "São Paulo", officialAbbr: "SPFC",
-    officialStadium: "MorumBIS",
-    wikiClub: "São Paulo Futebol Clube", wikiStadium: "Estádio do Morumbi",
+    fakeName: "Clube Paulista", fakeAbbr: "CPL", fakeStadium: "Estádio Central",
     colors: { primary: "#d91e2a", dark: "#8e131d", deep: "#4e0f17", rgb: "217, 30, 42", top1: "#5e111b", top2: "#3d121a", glow: "rgba(130, 18, 30, 0.24)", s1: "#d91e2a", s2: "#ffffff", s3: "#111111" },
   },
   "Palmeiras": {
-    fakeName: "Alviverde Paulista", fakeAbbr: "ALV",
-    officialName: "Palmeiras", officialAbbr: "SEP",
-    officialStadium: "Allianz Parque",
-    wikiClub: "Sociedade Esportiva Palmeiras", wikiStadium: "Allianz Parque",
+    fakeName: "Verde da Capital", fakeAbbr: "VCA", fakeStadium: "Arena Verde",
     colors: { primary: "#007a42", dark: "#00522c", deep: "#003019", rgb: "0, 122, 66", top1: "#074a2c", top2: "#0d3322", glow: "rgba(0, 122, 66, 0.26)", s1: "#007a42", s2: "#ffffff", s3: "#004d29" },
   },
   "Flamengo": {
-    fakeName: "Rubro-Negro Carioca", fakeAbbr: "RNC",
-    officialName: "Flamengo", officialAbbr: "CRF",
-    officialStadium: "Maracanã",
-    wikiClub: "Clube de Regatas do Flamengo", wikiStadium: "Estádio do Maracanã",
+    fakeName: "Atlético Carioca", fakeAbbr: "ACA", fakeStadium: "Arena Atlântica",
     colors: { primary: "#c8102e", dark: "#7d0a1c", deep: "#3e050e", rgb: "200, 16, 46", top1: "#6b0d1b", top2: "#2c0e13", glow: "rgba(200, 16, 46, 0.25)", s1: "#c8102e", s2: "#111111", s3: "#c8102e" },
   },
   "Corinthians": {
-    fakeName: "Alvinegro do Parque", fakeAbbr: "ADP",
-    officialName: "Corinthians", officialAbbr: "SCCP",
-    officialStadium: "Neo Química Arena",
-    wikiClub: "Sport Club Corinthians Paulista", wikiStadium: "Neo Química Arena",
+    fakeName: "União Paulista", fakeAbbr: "UPA", fakeStadium: "Estádio do Leste",
     colors: { primary: "#9ca3af", dark: "#52525b", deep: "#27272a", rgb: "156, 163, 175", top1: "#2a2a2e", top2: "#1e1e22", glow: "rgba(180, 185, 195, 0.18)", s1: "#111111", s2: "#ffffff", s3: "#111111" },
   },
   "Atlético-MG": {
-    fakeName: "Alvinegro de Minas", fakeAbbr: "AGM",
-    officialName: "Atlético-MG", officialAbbr: "CAM",
-    officialStadium: "Arena MRV",
-    wikiClub: "Clube Atlético Mineiro", wikiStadium: "Arena MRV",
+    fakeName: "Clube Mineiro", fakeAbbr: "CMI", fakeStadium: "Arena Mineira",
     colors: { primary: "#d4af37", dark: "#8c721f", deep: "#3f330d", rgb: "212, 175, 55", top1: "#2c2920", top2: "#1f1d18", glow: "rgba(212, 175, 55, 0.20)", s1: "#111111", s2: "#ffffff", s3: "#111111" },
   },
   "Grêmio": {
-    fakeName: "Imortal Gaúcho", fakeAbbr: "IMO",
-    officialName: "Grêmio", officialAbbr: "GFPA",
-    officialStadium: "Arena do Grêmio",
-    wikiClub: "Grêmio Foot-Ball Porto Alegrense", wikiStadium: "Arena do Grêmio",
+    fakeName: "Azul de Porto", fakeAbbr: "APO", fakeStadium: "Arena do Sul",
     colors: { primary: "#0d80bf", dark: "#085480", deep: "#042c44", rgb: "13, 128, 191", top1: "#0c4666", top2: "#122b3a", glow: "rgba(13, 128, 191, 0.25)", s1: "#0d80bf", s2: "#111111", s3: "#ffffff" },
   },
   "Internacional": {
-    fakeName: "Colorado do Sul", fakeAbbr: "COL",
-    officialName: "Internacional", officialAbbr: "SCI",
-    officialStadium: "Beira-Rio",
-    wikiClub: "Sport Club Internacional", wikiStadium: "Estádio Beira-Rio",
+    fakeName: "Vermelho do Sul", fakeAbbr: "VSU", fakeStadium: "Estádio do Rio",
     colors: { primary: "#e01a22", dark: "#961117", deep: "#4c080b", rgb: "224, 26, 34", top1: "#641014", top2: "#3b1113", glow: "rgba(224, 26, 34, 0.24)", s1: "#e01a22", s2: "#ffffff", s3: "#e01a22" },
   },
   "Botafogo": {
-    fakeName: "Estrela Carioca", fakeAbbr: "EST",
-    officialName: "Botafogo", officialAbbr: "BFR",
-    officialStadium: "Estádio Nilton Santos",
-    wikiClub: "Botafogo de Futebol e Regatas", wikiStadium: "Estádio Olímpico Nilton Santos",
+    fakeName: "Clube do Rio", fakeAbbr: "CRI", fakeStadium: "Arena Olímpica",
     colors: { primary: "#a1a1aa", dark: "#52525b", deep: "#27272a", rgb: "161, 161, 170", top1: "#27272a", top2: "#1b1b1e", glow: "rgba(180, 180, 190, 0.17)", s1: "#111111", s2: "#e4e4e7", s3: "#111111" },
   },
   "Cruzeiro": {
-    fakeName: "Raposa Celeste", fakeAbbr: "RAP",
-    officialName: "Cruzeiro", officialAbbr: "CEC",
-    officialStadium: "Mineirão",
-    wikiClub: "Cruzeiro Esporte Clube", wikiStadium: "Estádio Mineirão",
+    fakeName: "Azul de Minas", fakeAbbr: "AMI", fakeStadium: "Arena Celeste",
     colors: { primary: "#2563eb", dark: "#1d4ed8", deep: "#1e3a8a", rgb: "37, 99, 235", top1: "#10326e", top2: "#142447", glow: "rgba(37, 99, 235, 0.25)", s1: "#2563eb", s2: "#ffffff", s3: "#1d4ed8" },
   },
   "Bahia": {
-    fakeName: "Tricolor de Aço", fakeAbbr: "TDA",
-    officialName: "Bahia", officialAbbr: "ECB",
-    officialStadium: "Arena Fonte Nova",
-    wikiClub: "Esporte Clube Bahia", wikiStadium: "Arena Fonte Nova",
+    fakeName: "Clube de Salvador", fakeAbbr: "CSL", fakeStadium: "Arena da Fonte",
     colors: { primary: "#1d63b8", dark: "#12427d", deep: "#0a2445", rgb: "29, 99, 184", top1: "#103a6e", top2: "#3b1720", glow: "rgba(29, 99, 184, 0.24)", s1: "#1d63b8", s2: "#ffffff", s3: "#d91e2a" },
   },
   "Fortaleza": {
-    fakeName: "Leão do Pici", fakeAbbr: "LDP",
-    officialName: "Fortaleza", officialAbbr: "FEC",
-    officialStadium: "Arena Castelão",
-    wikiClub: "Fortaleza Esporte Clube", wikiStadium: "Estádio Governador Plácido Castelo",
+    fakeName: "Esporte do Norte", fakeAbbr: "ENO", fakeStadium: "Arena do Norte",
     colors: { primary: "#1856a3", dark: "#0e3a70", deep: "#071f3d", rgb: "24, 86, 163", top1: "#0f3564", top2: "#3a151b", glow: "rgba(24, 86, 163, 0.24)", s1: "#1856a3", s2: "#ffffff", s3: "#d91e2a" },
   },
   "Athletico-PR": {
-    fakeName: "Furacão Paranaense", fakeAbbr: "FUR",
-    officialName: "Athletico-PR", officialAbbr: "CAP",
-    officialStadium: "Ligga Arena",
-    wikiClub: "Club Athletico Paranaense", wikiStadium: "Arena da Baixada",
+    fakeName: "Clube de Curitiba", fakeAbbr: "CCR", fakeStadium: "Arena do Paraná",
     colors: { primary: "#cc1822", dark: "#860f16", deep: "#42070b", rgb: "204, 24, 34", top1: "#580f14", top2: "#261215", glow: "rgba(204, 24, 34, 0.24)", s1: "#cc1822", s2: "#111111", s3: "#cc1822" },
   },
   "Fluminense": {
-    fakeName: "Tricolor das Laranjeiras", fakeAbbr: "TDL",
-    officialName: "Fluminense", officialAbbr: "FFC",
-    officialStadium: "Maracanã",
-    wikiClub: "Fluminense Football Club", wikiStadium: "Estádio do Maracanã",
+    fakeName: "Clube das Águas", fakeAbbr: "CAG", fakeStadium: "Arena das Águas",
     colors: { primary: "#9a1d3d", dark: "#661228", deep: "#360915", rgb: "154, 29, 61", top1: "#551326", top2: "#143528", glow: "rgba(154, 29, 61, 0.24)", s1: "#8a1538", s2: "#ffffff", s3: "#006341" },
   },
   "Vasco": {
-    fakeName: "Gigante da Colina", fakeAbbr: "GDC",
-    officialName: "Vasco da Gama", officialAbbr: "CRVG",
-    officialStadium: "São Januário",
-    wikiClub: "Club de Regatas Vasco da Gama", wikiStadium: "Estádio São Januário",
+    fakeName: "Alvinegro do Rio", fakeAbbr: "AVR", fakeStadium: "Estádio da Colina",
     colors: { primary: "#b4b4bc", dark: "#666670", deep: "#27272d", rgb: "180, 180, 188", top1: "#2e2e33", top2: "#1c1c20", glow: "rgba(180, 180, 190, 0.16)", s1: "#111111", s2: "#d91e2a", s3: "#ffffff" },
   },
   "Vasco da Gama": {
-    fakeName: "Gigante da Colina", fakeAbbr: "GDC",
-    officialName: "Vasco da Gama", officialAbbr: "CRVG",
-    officialStadium: "São Januário",
-    wikiClub: "Club de Regatas Vasco da Gama", wikiStadium: "Estádio São Januário",
+    fakeName: "Alvinegro do Rio", fakeAbbr: "AVR", fakeStadium: "Estádio da Colina",
     colors: { primary: "#b4b4bc", dark: "#666670", deep: "#27272d", rgb: "180, 180, 188", top1: "#2e2e33", top2: "#1c1c20", glow: "rgba(180, 180, 190, 0.16)", s1: "#111111", s2: "#d91e2a", s3: "#ffffff" },
   },
   "Santos": {
-    fakeName: "Peixe da Vila", fakeAbbr: "PDV",
-    officialName: "Santos", officialAbbr: "SFC",
-    officialStadium: "Vila Belmiro",
-    wikiClub: "Santos Futebol Clube", wikiStadium: "Estádio Urbano Caldeira",
+    fakeName: "Clube do Litoral", fakeAbbr: "CLI", fakeStadium: "Estádio da Vila",
     colors: { primary: "#d4d4d8", dark: "#71717a", deep: "#27272a", rgb: "212, 212, 216", top1: "#2d2d30", top2: "#1c1c20", glow: "rgba(212, 212, 216, 0.16)", s1: "#111111", s2: "#ffffff", s3: "#111111" },
   },
   "Red Bull Bragantino": {
-    fakeName: "Braga Paulista", fakeAbbr: "BRG",
-    officialName: "Red Bull Bragantino", officialAbbr: "RBB",
-    officialStadium: "Nabi Abi Chedid",
-    wikiClub: "Red Bull Bragantino", wikiStadium: "Estádio Nabi Abi Chedid",
+    fakeName: "Clube de Bragança", fakeAbbr: "CBR", fakeStadium: "Arena de Bragança",
     colors: { primary: "#d92638", dark: "#911824", deep: "#490b12", rgb: "217, 38, 56", top1: "#5e151d", top2: "#2f171b", glow: "rgba(217, 38, 56, 0.22)", s1: "#d92638", s2: "#ffffff", s3: "#1e293b" },
   },
   "Vitória": {
-    fakeName: "Leão da Barra", fakeAbbr: "LDB",
-    officialName: "Vitória", officialAbbr: "ECV",
-    officialStadium: "Barradão",
-    wikiClub: "Esporte Clube Vitória", wikiStadium: "Estádio Manoel Barradas",
+    fakeName: "Clube da Bahia", fakeAbbr: "CBA", fakeStadium: "Estádio Baiano",
     colors: { primary: "#c91c22", dark: "#841216", deep: "#41080a", rgb: "201, 28, 34", top1: "#5a1114", top2: "#291416", glow: "rgba(201, 28, 34, 0.23)", s1: "#c91c22", s2: "#111111", s3: "#c91c22" },
   },
   "Juventude": {
-    fakeName: "Alviverde da Serra", fakeAbbr: "JUV",
-    officialName: "Juventude", officialAbbr: "ECJ",
-    officialStadium: "Alfredo Jaconi",
-    wikiClub: "Esporte Clube Juventude", wikiStadium: "Estádio Alfredo Jaconi",
+    fakeName: "Verde da Serra", fakeAbbr: "VSE", fakeStadium: "Estádio Serrano",
     colors: { primary: "#0b8a42", dark: "#075d2c", deep: "#033016", rgb: "11, 138, 66", top1: "#0a4c28", top2: "#112f20", glow: "rgba(11, 138, 66, 0.24)", s1: "#0b8a42", s2: "#ffffff", s3: "#0b8a42" },
   },
   "Ceará": {
-    fakeName: "Vozão Alvinegro", fakeAbbr: "VOZ",
-    officialName: "Ceará", officialAbbr: "CSC",
-    officialStadium: "Arena Castelão",
-    wikiClub: "Ceará Sporting Club", wikiStadium: "Estádio Governador Plácido Castelo",
+    fakeName: "Alvinegro do Norte", fakeAbbr: "ANO", fakeStadium: "Estádio do Ceará",
     colors: { primary: "#94a3b8", dark: "#475569", deep: "#1e293b", rgb: "148, 163, 184", top1: "#262b33", top2: "#1a1d22", glow: "rgba(148, 163, 184, 0.17)", s1: "#111111", s2: "#ffffff", s3: "#111111" },
   },
   "Mirassol": {
-    fakeName: "Leão do Oeste", fakeAbbr: "LDO",
-    officialName: "Mirassol", officialAbbr: "MFC",
-    officialStadium: "José Maria de Campos Maia",
-    wikiClub: "Mirassol Futebol Clube", wikiStadium: "Estádio José Maria de Campos Maia",
+    fakeName: "Amarelo do Interior", fakeAbbr: "AIN", fakeStadium: "Estádio Municipal",
     colors: { primary: "#d4a017", dark: "#967010", deep: "#4a3607", rgb: "212, 160, 23", top1: "#57430f", top2: "#163522", glow: "rgba(212, 160, 23, 0.22)", s1: "#d4a017", s2: "#007a42", s3: "#d4a017" },
   },
   "Coritiba": {
-    fakeName: "Coxa Alviverde", fakeAbbr: "COX",
-    officialName: "Coritiba", officialAbbr: "CFC",
-    officialStadium: "Couto Pereira",
-    wikiClub: "Coritiba Foot Ball Club", wikiStadium: "Estádio Couto Pereira",
+    fakeName: "Verde Paranaense", fakeAbbr: "VPR", fakeStadium: "Estádio do Paraná",
     colors: { primary: "#007a4d", dark: "#005233", deep: "#00291a", rgb: "0, 122, 77", top1: "#074a30", top2: "#0d3022", glow: "rgba(0, 122, 77, 0.24)", s1: "#007a4d", s2: "#ffffff", s3: "#007a4d" },
   },
   "Remo": {
-    fakeName: "Leão Azul", fakeAbbr: "LAZ",
-    officialName: "Remo", officialAbbr: "CR",
-    officialStadium: "Baenão",
-    wikiClub: "Clube do Remo", wikiStadium: "Estádio Evandro Almeida",
+    fakeName: "Azul do Pará", fakeAbbr: "APA", fakeStadium: "Estádio do Pará",
     colors: { primary: "#1e4fa8", dark: "#133570", deep: "#091a38", rgb: "30, 79, 168", top1: "#112f64", top2: "#13213c", glow: "rgba(30, 79, 168, 0.24)", s1: "#1e4fa8", s2: "#ffffff", s3: "#1e4fa8" },
   },
 };
 
-function isOfficialDBMode() {
-  return MEDIA_CACHE.assets["db_mode"]?.value === "official";
+function renderMandatoLogoSvg(size = 46) {
+  return `<svg class="mandato-logo-svg" width="${size}" height="${size}" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-label="Mandato FC">
+    <defs>
+      <linearGradient id="mfcGold" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#f6d365"/>
+        <stop offset="100%" stop-color="#c99322"/>
+      </linearGradient>
+      <linearGradient id="mfcBg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#2c171b"/>
+        <stop offset="100%" stop-color="#141114"/>
+      </linearGradient>
+    </defs>
+    <path d="M32 4 L56 12 V31 C56 46 45 56 32 60 C19 56 8 46 8 31 V12 Z" fill="url(#mfcBg)" stroke="url(#mfcGold)" stroke-width="3"/>
+    <path d="M32 10 L49 16 V30 C49 41 41 49 32 53 C23 49 15 41 15 30 V16 Z" fill="rgba(217,30,42,0.18)" stroke="rgba(246,211,101,0.4)" stroke-width="1.2"/>
+    <circle cx="32" cy="28" r="9" fill="none" stroke="url(#mfcGold)" stroke-width="2.4"/>
+    <path d="M26 28 H38 M32 22 V34 M27.5 23.5 L36.5 32.5" stroke="url(#mfcGold)" stroke-width="1.3" opacity="0.8"/>
+    <path d="M21 43 L25 38 L32 42 L39 38 L43 43 Z" fill="url(#mfcGold)"/>
+  </svg>`;
+}
+
+function isCustomCommunityDBActive() {
+  return MEDIA_CACHE.assets["db_mode"]?.value === "community";
 }
 
 function getActiveThemeClub() {
@@ -353,19 +304,32 @@ function getMediaClubList() {
 // ---------------- Helpers públicos de resolução de mídia + fallback ----------------
 function getClubDisplayName(rawName) {
   if (!rawName) return "";
-  const entry = CLUB_BRAND_CATALOG[rawName];
   const key = `club_name:${mediaSlug(rawName)}`;
   const hit = MEDIA_CACHE.assets[key];
   if (hit && hit.value && String(hit.value).trim()) return String(hit.value).trim();
-  if (isOfficialDBMode()) {
-    return entry ? entry.officialName : rawName;
-  }
+  const entry = CLUB_BRAND_CATALOG[rawName];
   return entry ? entry.fakeName : rawName;
+}
+
+function getStadiumDisplayName(rawClubOrStadium) {
+  if (!rawClubOrStadium) return "Estádio";
+  const key = `stadium_name:${mediaSlug(rawClubOrStadium)}`;
+  const hit = MEDIA_CACHE.assets[key];
+  if (hit && hit.value && String(hit.value).trim()) return String(hit.value).trim();
+  const entry = CLUB_BRAND_CATALOG[rawClubOrStadium];
+  return entry?.fakeStadium || "Estádio";
+}
+
+function getCompDisplayName(rawComp) {
+  if (!rawComp) return "";
+  const key = `comp_name:${mediaSlug(rawComp)}`;
+  const hit = MEDIA_CACHE.assets[key];
+  return (hit && hit.value && String(hit.value).trim()) ? String(hit.value).trim() : rawComp;
 }
 
 function getClubAbbr(rawName) {
   const entry = CLUB_BRAND_CATALOG[rawName];
-  if (entry) return isOfficialDBMode() ? entry.officialAbbr : entry.fakeAbbr;
+  if (entry && !MEDIA_CACHE.assets[`club_name:${mediaSlug(rawName)}`]) return entry.fakeAbbr;
   return abbr(getClubDisplayName(rawName));
 }
 
@@ -987,10 +951,11 @@ function renderMediaCenterBody() {
   const subTabs = `
     <div class="hub-subtabs">
       <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "pres" ? "primary" : ""}" onclick="setMediaTab('pres')">Foto do Presidente</button>
-      <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "stadiums" ? "primary" : ""}" onclick="setMediaTab('stadiums')">Estádios</button>
-      <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "clubs" ? "primary" : ""}" onclick="setMediaTab('clubs')">Clubes (Nome &amp; Escudo)</button>
-      <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "comps" ? "primary" : ""}" onclick="setMediaTab('comps')">Competições</button>
-      <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "players" ? "primary" : ""}" onclick="setMediaTab('players')">Jogadores &amp; Pack de Regens</button>
+      <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "stadiums" ? "primary" : ""}" onclick="setMediaTab('stadiums')">Estádios (${getMediaClubList().length})</button>
+      <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "clubs" ? "primary" : ""}" onclick="setMediaTab('clubs')">Clubes (${getMediaClubList().length})</button>
+      <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "comps" ? "primary" : ""}" onclick="setMediaTab('comps')">Competições (${comps.length})</button>
+      <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "players" ? "primary" : ""}" onclick="setMediaTab('players')">Fotos de Jogadores</button>
+      <button class="fm-btn sm ${MEDIA_ACTIVE_TAB === "regens" ? "primary" : ""}" onclick="setMediaTab('regens')">Pack de Regens (${MEDIA_CACHE.regenPool.length})</button>
     </div>`;
 
   if (MEDIA_ACTIVE_TAB === "pres") {
@@ -1001,7 +966,7 @@ function renderMediaCenterBody() {
           ${renderPresidentAvatar(72, DATA?.state?.president)}
           <div style="flex:1">
             <b>Foto Pessoal do Presidente</b>
-            <div class="muted" style="font-size:12px;margin:4px 0 8px">Exibida no topo, nas respostas enviadas na Caixa de Entrada e em notas oficiais/coletivas.</div>
+            <div class="muted" style="font-size:12px;margin:4px 0 8px">Exibida no topo, nas respostas enviadas na Caixa de Entrada e em notas/coletivas.</div>
             <div class="flex-row" style="gap:8px;flex-wrap:wrap">
               <label class="fm-btn sm primary" style="cursor:pointer">Carregar Foto<input type="file" accept="image/*" style="display:none" onchange="onMediaUpload('president_photo','president',this,320,320)"></label>
               ${pUrl ? `<button class="fm-btn sm" onclick="deleteMediaAsset('president_photo').then(()=>{renderPreMandateHub();if(DATA)renderAll();})">Remover Foto</button>` : ""}
@@ -1012,25 +977,26 @@ function renderMediaCenterBody() {
   }
 
   if (MEDIA_ACTIVE_TAB === "stadiums") {
-    const targets = [...clubs.slice(0, 28), ...comps].filter(x => !q || x.toLowerCase().includes(q));
+    const allClubs = getMediaClubList();
+    const targets = allClubs.filter(x => !q || x.toLowerCase().includes(q) || getClubDisplayName(x).toLowerCase().includes(q) || getStadiumDisplayName(x).toLowerCase().includes(q));
     return `${subTabs}
-      ${renderBulkToolbar("stadiums", "Importe estádios em lote (ex.: morumbis.jpg, palmeiras.png) ou ZIP/pasta com mapping.json.")}
+      ${renderBulkToolbar("stadiums", "Importe estádios em lote (ex.: clube_paulista.jpg) ou via Importador Unificado de Pack.")}
       ${renderBulkReportBox("stadiums")}
       <div class="between" style="margin-bottom:8px;gap:8px">
-        <span class="muted" style="font-size:12px">Substitui o fundo do card de Próximo Jogo pelo estádio do mandante (ex.: MorumBIS em casa, estádio rival fora).</span>
-        <input type="text" placeholder="Filtrar clube/competição..." value="${esc(MEDIA_SEARCH)}" oninput="MEDIA_SEARCH=this.value;renderPreMandateHub()" style="width:220px" />
+        <span class="muted" style="font-size:12px">Exibe exclusivamente os estádios dos clubes (sem misturar logos de competições).</span>
+        <input type="text" placeholder="Filtrar clube ou estádio..." value="${esc(MEDIA_SEARCH)}" oninput="MEDIA_SEARCH=this.value;renderPreMandateHub()" style="width:220px" />
       </div>
       <div class="hub-media-list thin-scroll">
         ${targets.map(nm => {
           const k = `stadium:${mediaSlug(nm)}`;
           const url = MEDIA_CACHE.assets[k]?.value;
+          const stName = getStadiumDisplayName(nm);
           return `<div class="hub-media-row">
             <div class="flex-row" style="gap:10px">
               <div class="media-thumb-wide" style="background-image:url('${url || "/static/img/morumbis_night.jpg"}')"></div>
-              <div><b>${esc(nm)}</b><div class="muted" style="font-size:11px">${url ? "Imagem customizada ativa" : "Usando fundo padrão (fallback)"}</div></div>
+              <div><b>${esc(stName)}</b> <span class="muted" style="font-size:11px">• ${esc(getClubDisplayName(nm))}</span><div class="muted" style="font-size:11px">${url ? "Imagem customizada ativa" : "Usando fundo padrão (fallback)"}</div></div>
             </div>
             <div class="flex-row" style="gap:6px">
-              <button class="fm-btn sm" onclick="fetchClubFromWikipedia('${escAttr(nm)}','stadium')">Wikipédia</button>
               <label class="fm-btn sm primary" style="cursor:pointer">Upload<input type="file" accept="image/*" style="display:none" onchange="onMediaUpload('${k}','stadium',this,960,540)"></label>
               ${url ? `<button class="fm-btn sm" onclick="deleteMediaAsset('${k}').then(()=>{renderPreMandateHub();if(DATA)renderAll();})">Padrão</button>` : ""}
             </div>
@@ -1039,13 +1005,33 @@ function renderMediaCenterBody() {
       </div>`;
   }
 
+  if (MEDIA_ACTIVE_TAB === "regens") {
+    return `${subTabs}
+      <div class="hub-media-card">
+        <div class="between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
+          <div>
+            <b style="font-size:14px">Pack de Regens / Jovens da Base</b>
+            <div class="muted" style="font-size:12px">Carregue imagens em lote para atribuir retratos automaticamente a atletas gerados na base e no mercado.</div>
+          </div>
+          <div class="flex-row" style="gap:8px;flex-wrap:wrap">
+            <label class="fm-btn sm primary" style="cursor:pointer">Importar Imagens (Múltiplas)<input type="file" accept="image/*" multiple style="display:none" onchange="onRegenPackUpload(this)"></label>
+            <label class="fm-btn sm good" style="cursor:pointer">Importar Pasta de Regens<input type="file" accept="image/*" webkitdirectory directory multiple style="display:none" onchange="onRegenPackUpload(this)"></label>
+            ${MEDIA_CACHE.regenPool.length ? `<button class="fm-btn sm" style="color:#fca5a5" onclick="clearRegenPack()">Limpar Pack (${MEDIA_CACHE.regenPool.length})</button>` : ""}
+          </div>
+        </div>
+        ${MEDIA_CACHE.regenPool.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;max-height:240px;overflow-y:auto">
+          ${MEDIA_CACHE.regenPool.slice(0, 60).map(r => `<img src="${r.dataUrl}" title="${esc(r.name || r.id)}" style="width:42px;height:42px;object-fit:cover;border-radius:6px;border:1px solid var(--border)" />`).join("")}
+        </div>` : `<div class="muted" style="padding:18px;text-align:center;border:1px dashed var(--border);border-radius:6px">Nenhuma foto de regen carregada ainda. Use os botões acima ou o <b>Importar Pack Completo</b> no topo do Hub.</div>`}
+      </div>`;
+  }
+
   if (MEDIA_ACTIVE_TAB === "clubs") {
     const allClubs = getMediaClubList();
     const list = allClubs.filter(c => !q || c.toLowerCase().includes(q) || getClubDisplayName(c).toLowerCase().includes(q));
     return `${subTabs}
-      ${renderBulkToolbar("clubs", "Importe pack de escudos (ex.: sao_paulo.png, palmeiras.png) ou ZIP/pasta com config.xml/mapping.json.")}
+      ${renderBulkToolbar("clubs", "Importe pack de escudos em lote ou use o Importador Unificado de Pack no topo.")}
       <div class="between" style="margin-bottom:8px;gap:8px;padding:8px 10px;background:var(--bg-panel-deep);border:1px solid var(--border-subtle);border-radius:6px;flex-wrap:wrap">
-        <span class="muted" style="font-size:11.5px"><b>DB Extraoficial / Wikipédia:</b> crie sua própria DB editando os nomes/estádios abaixo, busque na Wikipédia ou importe/exporte um JSON.</span>
+        <span class="muted" style="font-size:11.5px"><b>DB Extraoficial da Comunidade:</b> edite os nomes abaixo, exporte sua própria DB ou importe um pack JSON/pasta.</span>
         <div class="flex-row" style="gap:6px">
           <button class="fm-btn sm primary" onclick="exportCustomMediaDB()">Exportar Minha DB (.json)</button>
           <label class="fm-btn sm good" style="cursor:pointer">Importar DB (.json)<input type="file" accept=".json,application/json" style="display:none" onchange="importUnofficialMediaDBFile(this.files[0])"></label>
@@ -1053,7 +1039,7 @@ function renderMediaCenterBody() {
       </div>
       ${renderBulkReportBox("clubs")}
       <div class="between" style="margin-bottom:8px;gap:8px">
-        <span class="muted" style="font-size:12px">Edite o nome exibido e mapeie o escudo (PNG/JPG/WEBP) por ID de clube com persistência em IndexedDB.</span>
+        <span class="muted" style="font-size:12px">Edite o nome exibido e mapeie o escudo (PNG/JPG/WEBP) por ID com persistência em IndexedDB.</span>
         <input type="text" placeholder="Buscar clube..." value="${esc(MEDIA_SEARCH)}" oninput="MEDIA_SEARCH=this.value;renderPreMandateHub()" style="width:220px" />
       </div>
       <div class="hub-media-list thin-scroll">
@@ -1066,7 +1052,6 @@ function renderMediaCenterBody() {
               ${renderClubCrest(nm, "md", false)}
               <input id="${inpId}" type="text" value="${esc(getClubDisplayName(nm))}" style="width:180px" />
               <button class="fm-btn sm" onclick="onClubNameSave('${escAttr(nm)}','${inpId}')">Renomear</button>
-              <button class="fm-btn sm" onclick="fetchClubFromWikipedia('${escAttr(nm)}','club')">Wikipédia</button>
               <span class="muted" style="font-size:10.5px">ID: ${mediaSlug(nm)}</span>
             </div>
             <div class="flex-row" style="gap:6px">
@@ -1240,8 +1225,8 @@ function renderPreMandateHub() {
     ];
     bodyHtml = `
       <div class="between" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 10px;background:var(--bg-panel-deep);border:1px solid var(--border-subtle);border-radius:6px">
-        <span class="muted" style="font-size:11.5px">Clique em qualquer clube para <b>aplicar suas cores no jogo</b> imediatamente. Carreira completa dos demais clubes está <b>Em breve</b>.</span>
-        <button class="fm-btn sm ${activeTheme === "São Paulo" ? "primary" : ""}" onclick="selectClubTheme('São Paulo')">Tema Padrão (${esc(getClubDisplayName("São Paulo"))})</button>
+        <span class="muted" style="font-size:11.5px">Apenas os clubes liberados podem ser selecionados. Os clubes marcados como <b>Em breve</b> estão temporariamente bloqueados.</span>
+        <span class="tag-pill blue">Base Padrão (Fictícia)</span>
       </div>
       <div class="hub-model-grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));max-height:345px;overflow-y:auto">
         <button type="button" class="hub-model-card ${activeTheme === "São Paulo" ? "selected" : ""}" onclick="selectClubTheme('São Paulo');setHubTab('new')">
@@ -1251,41 +1236,40 @@ function renderPreMandateHub() {
           </div>
           <small style="color:var(--green)">Disponível agora • Estatuto &amp; 260 Conselheiros</small>
         </button>
-        ${soonClubs.map(c => {
-          const isSel = activeTheme === c;
-          const clr = (CLUB_BRAND_CATALOG[c]?.colors?.primary) || "#555";
-          return `
-          <button type="button" class="hub-model-card ${isSel ? "selected" : ""}" style="text-align:left;${isSel ? `border-color:${clr}` : "opacity:0.86"}" onclick="selectClubTheme('${escAttr(c)}')">
+        ${soonClubs.map(c => `
+          <div class="hub-model-card club-locked" aria-disabled="true" style="opacity:0.46;cursor:not-allowed;pointer-events:none;user-select:none">
             <div class="flex-row" style="gap:8px;align-items:center;justify-content:space-between;width:100%">
               <div class="flex-row" style="gap:8px;align-items:center">
                 ${renderClubCrest(c, "sm", false)}
                 <b>${esc(getClubDisplayName(c))}</b>
               </div>
-              <span class="tag-pill" style="background:${clr}28;border-color:${clr}88;color:#fff">Em breve</span>
+              <span class="tag-pill">Em breve</span>
             </div>
-            <small>${isSel ? "Cores aplicadas! Carreira completa em breve" : "Clique para aplicar as cores deste clube"}</small>
-          </button>`;
-        }).join("")}
+            <small>Estrutura política e elenco próprios em desenvolvimento</small>
+          </div>
+        `).join("")}
       </div>`;
   } else {
     bodyHtml = renderMediaCenterBody();
   }
 
-  const offMode = isOfficialDBMode();
+  const customDb = isCustomCommunityDBActive();
   root.innerHTML = `
     <div class="hub-hero-hdr">
-      <div class="flex-row" style="gap:12px">
-        ${renderClubCrest("São Paulo", "lg", false)}
+      <div class="flex-row" style="gap:12px;align-items:center">
+        ${renderMandatoLogoSvg(46)}
         <div>
-          <div style="font-family:var(--font-disp);font-size:22px;font-weight:800;letter-spacing:0.04em;color:#fff">MANDATO FC <span style="color:var(--red)">v9.8</span></div>
-          <div class="muted" style="font-size:12px">${offMode ? "DB Oficial Ativa (nomes reais)" : "Modo Padrão (nomes fictícios)"} • Escolha de Clube • Saves • Mídia &amp; DB</div>
+          <div style="font-family:var(--font-disp);font-size:22px;font-weight:800;letter-spacing:0.04em;color:#fff">MANDATO FC <span style="color:var(--red)">Alpha 10.0</span></div>
+          <div class="muted" style="font-size:12px">${customDb ? "DB Extraoficial da Comunidade ativa" : "Base Padrão (Fictícia)"} • Mandato: ${esc(getClubDisplayName("São Paulo"))}</div>
         </div>
       </div>
-      <div class="flex-row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">
-        ${offMode
-          ? `<button class="fm-btn sm" onclick="restoreFictionalDB()">Restaurar Nomes Fictícios</button>`
-          : `<button class="fm-btn sm primary" onclick="applyOfficialDBOneClick()">⚡ Aplicar DB Oficial (1 clique)</button>`}
-        <button class="fm-btn sm" id="btn-wiki-batch" onclick="fetchTopClubsWikipediaBatch()">🌐 Buscar Fotos (Wikipédia)</button>
+      <div class="flex-row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center">
+        <div title="Escudo do clube do mandato" style="display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;background:rgba(255,255,255,0.04);border:1px solid var(--border-subtle)">
+          ${renderClubCrest("São Paulo", "sm", false)}
+          <span style="font-size:11.5px;color:var(--text-dim)">${esc(getClubDisplayName("São Paulo"))}</span>
+        </div>
+        <label class="fm-btn sm primary" style="cursor:pointer" title="Importa DB (clubes, jogadores, competições, estádios) + escudos + fotos + regens de uma só vez">📦 Importar Pack<input type="file" multiple accept=".json,.zip,image/*,.xml" style="display:none" onchange="importUnifiedPackFiles(this.files)"></label>
+        <button class="fm-btn sm" onclick="restoreDefaultBaseDB()" title="Restaura clubes, jogadores, competições e estádios para a Base Padrão (Fictícia)">↺ Restaurar Base Padrão</button>
         ${DATA?.state ? `<button class="fm-btn good" onclick="closePreMandateHub()">Voltar ao Mandato →</button>` : ""}
       </div>
     </div>
@@ -1306,119 +1290,135 @@ function selectClubTheme(rawClubName) {
   showToast([`Cores de ${getClubDisplayName(rawClubName)} aplicadas!`]);
 }
 
-async function applyOfficialDBOneClick() {
-  const allClubs = getMediaClubList();
-  await setMediaAsset("db_mode", "db_mode", "official");
-  for (const rawKey of allClubs) {
-    const slug = mediaSlug(rawKey);
-    const info = CLUB_BRAND_CATALOG[rawKey];
-    const officialNm = info ? info.officialName : rawKey;
-    await setMediaAsset(`club_name:${slug}`, "club_name", officialNm);
-    if (info && info.officialStadium) {
-      await setMediaAsset(`stadium_name:${slug}`, "stadium_name", info.officialStadium);
-    }
-  }
-  renderPreMandateHub();
-  if (DATA) renderAll();
-  showToast([`DB Oficial aplicada em 1 clique! ${allClubs.length} clubes restaurados com nomes oficiais.`]);
-}
-
-async function restoreFictionalDB() {
-  const allClubs = getMediaClubList();
+async function restoreDefaultBaseDB() {
+  const keysToDelete = Object.keys(MEDIA_CACHE.assets || {}).filter(k =>
+    k.startsWith("club_name:") ||
+    k.startsWith("stadium_name:") ||
+    k.startsWith("comp_name:") ||
+    k.startsWith("player_name:")
+  );
   await setMediaAsset("db_mode", "db_mode", "fictional");
-  for (const rawKey of allClubs) {
-    const slug = mediaSlug(rawKey);
-    await deleteMediaAsset(`club_name:${slug}`);
-    await deleteMediaAsset(`stadium_name:${slug}`);
+  for (const k of keysToDelete) {
+    await deleteMediaAsset(k);
   }
+  applyClubTheme("São Paulo", true);
   renderPreMandateHub();
   if (DATA) renderAll();
-  showToast([`Nomes fictícios padrão restaurados (${allClubs.length} clubes)!`]);
+  showToast([`Base Padrão (Fictícia) restaurada! Clubes, elencos, competições e estádios redefinidos (${keysToDelete.length} overrides limpos).`]);
 }
 
-async function fetchClubFromWikipedia(clubName, mode = "club", silent = false) {
-  const entry = CLUB_BRAND_CATALOG[clubName];
-  const query = mode === "stadium"
-    ? (entry?.wikiStadium || `Estádio ${clubName}`)
-    : (entry?.wikiClub || `${clubName} Futebol Clube`);
-  try {
-    const res = await fetch(`/api/wiki_lookup?q=${encodeURIComponent(query)}`);
-    const data = await res.json();
-    if (!res.ok || !data?.ok || !data?.image_url) {
-      if (!silent) showToast([data?.error || `Wikipédia não encontrou imagem para "${query}".`], true);
-      return false;
-    }
-    const slug = mediaSlug(clubName);
-    if (mode === "stadium") {
-      await setMediaAsset(`stadium:${slug}`, "stadium", data.image_url);
-      if (data.title) await setMediaAsset(`stadium_name:${slug}`, "stadium_name", data.title);
-      if (!silent) showToast([`Estádio via Wikipédia: ${data.title}`]);
-    } else {
-      await setMediaAsset(`club_crest:${slug}`, "club_crest", data.image_url);
-      if (!silent) showToast([`Imagem via Wikipédia: ${data.title}`]);
-    }
-    if (!silent) {
-      renderPreMandateHub();
-      if (DATA) renderAll();
-    }
-    return true;
-  } catch (err) {
-    if (!silent) showToast(["Erro ao consultar a Wikipédia pelo servidor local."], true);
-    return false;
-  }
-}
+async function importUnifiedPackFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  let linkedDb = 0, linkedMedia = 0, linkedRegens = 0;
 
-async function fetchTopClubsWikipediaBatch() {
-  const btn = document.getElementById("btn-wiki-batch");
-  if (btn) { btn.disabled = true; btn.textContent = "Buscando..."; }
-  const keys = Object.keys(CLUB_BRAND_CATALOG).filter(k => k !== "Vasco da Gama").slice(0, 12);
-  let ok = 0;
-  for (let i = 0; i < keys.length; i++) {
-    const nm = keys[i];
-    if (btn) btn.textContent = `Wikipédia ${i + 1}/${keys.length}...`;
-    const r1 = await fetchClubFromWikipedia(nm, "club", true);
-    const r2 = await fetchClubFromWikipedia(nm, "stadium", true);
-    if (r1) ok++;
-    if (r2) ok++;
+  // 1) Processa arquivos JSON de configuração / DB (mapping.json, config.json, db.json)
+  for (const file of files) {
+    const lname = file.name.toLowerCase();
+    if (!lname.endsWith(".json")) continue;
+    try {
+      const txt = await file.text();
+      const raw = JSON.parse(txt);
+      // Suporta formato array de clubes ou objeto unificado { clubs, players, competitions, stadiums }
+      if (Array.isArray(raw)) {
+        for (const item of raw) {
+          const keyName = item.id || item.name || item.club;
+          if (!keyName) continue;
+          const slug = mediaSlug(keyName);
+          if (item.display_name) { await setMediaAsset(`club_name:${slug}`, "club_name", item.display_name); linkedDb++; }
+          if (item.stadium_name) { await setMediaAsset(`stadium_name:${slug}`, "stadium_name", item.stadium_name); linkedDb++; }
+          if (item.crest_url || item.crest || item.logo) { await setMediaAsset(`club_crest:${slug}`, "club_crest", item.crest_url || item.crest || item.logo); linkedMedia++; }
+          if (item.stadium_url || item.stadium_photo) { await setMediaAsset(`stadium:${slug}`, "stadium", item.stadium_url || item.stadium_photo); linkedMedia++; }
+        }
+      } else if (raw && typeof raw === "object") {
+        if (raw.clubs) {
+          const arr = Array.isArray(raw.clubs) ? raw.clubs : Object.entries(raw.clubs).map(([id, v]) => ({ id, ...(v || {}) }));
+          for (const item of arr) {
+            const slug = mediaSlug(item.id || item.name || "");
+            if (!slug) continue;
+            if (item.display_name || item.name) { await setMediaAsset(`club_name:${slug}`, "club_name", item.display_name || item.name); linkedDb++; }
+            if (item.stadium_name) { await setMediaAsset(`stadium_name:${slug}`, "stadium_name", item.stadium_name); linkedDb++; }
+            if (item.crest_url || item.crest) { await setMediaAsset(`club_crest:${slug}`, "club_crest", item.crest_url || item.crest); linkedMedia++; }
+            if (item.stadium_url || item.stadium_photo) { await setMediaAsset(`stadium:${slug}`, "stadium", item.stadium_url || item.stadium_photo); linkedMedia++; }
+          }
+        }
+        if (raw.competitions && typeof raw.competitions === "object") {
+          for (const [k, v] of Object.entries(raw.competitions)) {
+            const slug = mediaSlug(k);
+            if (typeof v === "string") { await setMediaAsset(`comp_name:${slug}`, "comp_name", v); linkedDb++; }
+            else if (v && typeof v === "object") {
+              if (v.name || v.display_name) { await setMediaAsset(`comp_name:${slug}`, "comp_name", v.display_name || v.name); linkedDb++; }
+              if (v.logo || v.logo_url) { await setMediaAsset(`comp_logo:${slug}`, "comp_logo", v.logo || v.logo_url); linkedMedia++; }
+            }
+          }
+        }
+        if (raw.players && typeof raw.players === "object") {
+          for (const [k, v] of Object.entries(raw.players)) {
+            const slug = mediaSlug(k);
+            if (typeof v === "string") { await setMediaAsset(`player_name:${slug}`, "player_name", v); linkedDb++; }
+            else if (v && typeof v === "object") {
+              if (v.name || v.display_name) { await setMediaAsset(`player_name:${slug}`, "player_name", v.display_name || v.name); linkedDb++; }
+              if (v.photo || v.photo_url) { await setMediaAsset(`player_photo:${k}`, "player_photo", v.photo || v.photo_url); linkedMedia++; }
+            }
+          }
+        }
+      }
+      if (linkedDb > 0) await setMediaAsset("db_mode", "db_mode", "community");
+    } catch (e) {
+      // ignora json inválido individual
+    }
   }
-  if (btn) { btn.disabled = false; btn.textContent = "🌐 Buscar Fotos (Wikipédia)"; }
+
+  // 2) Vincula imagens por convenção de nome/pasta (clubs/, stadiums/, comps/, players/, regens/)
+  const allClubs = getMediaClubList();
+  const comps = DATA?.catalog?.all_comp_names || [];
+  const newRegens = [];
+  for (const file of files) {
+    if (!file.type?.startsWith("image/")) continue;
+    const rel = (file.webkitRelativePath || file.name).toLowerCase();
+    const base = mediaSlug(file.name.replace(/\.[^.]+$/, ""));
+    try {
+      const dataUrl = await fileToCompressedDataUrl(file, rel.includes("stadium") ? 960 : 256, rel.includes("stadium") ? 540 : 256, 0.85);
+      if (rel.includes("regen")) {
+        newRegens.push({ id: `rg_${Date.now()}_${linkedRegens}`, name: file.name, dataUrl });
+        linkedRegens++;
+      } else if (rel.includes("stadium") || rel.includes("estadio")) {
+        const hit = allClubs.find(c => mediaSlug(c) === base || mediaSlug(getClubDisplayName(c)) === base || mediaSlug(getStadiumDisplayName(c)) === base);
+        if (hit) { await setMediaAsset(`stadium:${mediaSlug(hit)}`, "stadium", dataUrl); linkedMedia++; }
+      } else if (rel.includes("comp")) {
+        const hit = comps.find(c => mediaSlug(c) === base);
+        if (hit) { await setMediaAsset(`comp_logo:${mediaSlug(hit)}`, "comp_logo", dataUrl); linkedMedia++; }
+      } else {
+        const hitClub = allClubs.find(c => mediaSlug(c) === base || mediaSlug(getClubDisplayName(c)) === base);
+        if (hitClub) { await setMediaAsset(`club_crest:${mediaSlug(hitClub)}`, "club_crest", dataUrl); linkedMedia++; }
+      }
+    } catch (e) {
+      // ignora imagem inválida
+    }
+  }
+  if (newRegens.length > 0) {
+    MEDIA_CACHE.regenPool = [...MEDIA_CACHE.regenPool, ...newRegens];
+    await idbPut("regen_pack", { key: "pool", images: MEDIA_CACHE.regenPool });
+  }
+
   renderPreMandateHub();
   if (DATA) renderAll();
-  showToast([`Wikipédia concluída: ${ok} imagens de clubes/estádios salvas!`]);
+  showToast([`Pack importado: ${linkedDb} dados de DB, ${linkedMedia} mídias e ${linkedRegens} regens vinculados!`]);
+}
+
+async function clearRegenPack() {
+  MEDIA_CACHE.regenPool = [];
+  MEDIA_CACHE.regenMap = {};
+  await idbPut("regen_pack", { key: "pool", images: [] });
+  await idbPut("regen_pack", { key: "assignments", map: {} });
+  renderPreMandateHub();
+  if (DATA) renderAll();
+  showToast(["Pack de regens limpo."]);
 }
 
 async function importUnofficialMediaDBFile(file) {
   if (!file) return;
-  try {
-    const txt = await file.text();
-    const raw = JSON.parse(txt);
-    const items = Array.isArray(raw) ? raw : Object.entries(raw).map(([k, v]) => ({ id: k, ...(v || {}) }));
-    let count = 0;
-    for (const item of items) {
-      const keyName = item.id || item.name || item.club;
-      if (!keyName) continue;
-      const slug = mediaSlug(keyName);
-      if (item.crest_url || item.crest || item.logo) {
-        await setMediaAsset(`club_crest:${slug}`, "club_crest", item.crest_url || item.crest || item.logo);
-        count++;
-      }
-      if (item.stadium_url || item.stadium_photo) {
-        await setMediaAsset(`stadium:${slug}`, "stadium", item.stadium_url || item.stadium_photo);
-        count++;
-      }
-      if (item.stadium_name) {
-        await setMediaAsset(`stadium_name:${slug}`, "stadium_name", item.stadium_name);
-      }
-      if (item.display_name) {
-        await setMediaAsset(`club_name:${slug}`, "club_name", item.display_name);
-      }
-    }
-    renderPreMandateHub();
-    if (DATA) renderAll();
-    showToast([`DB Extraoficial importada: ${count} mídias vinculadas no IndexedDB.`]);
-  } catch (err) {
-    showToast(["Arquivo JSON de DB extraoficial inválido."], true);
-  }
+  await importUnifiedPackFiles([file]);
 }
 
 function exportCustomMediaDB() {
