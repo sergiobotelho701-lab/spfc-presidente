@@ -376,16 +376,17 @@
     const revealed = Number(tSec) >= Number(sim.goalTime || sim.durationSec) - 0.02;
 
     if (subEl && ttlEl) {
+      const dispTeam = (t) => (typeof getClubDisplayName === "function" ? getClubDisplayName(t) : t);
       if (!revealed) {
         const sb = _computeScoreBefore(m.scoreAfter, m.scoringSide);
         const compTag = m.compName ? ` • ${m.compName}` : "";
-        subEl.innerHTML = `${escHtml(m.homeTeam)} <b>${escHtml(sb)}</b> ${escHtml(m.awayTeam)} • ${escHtml(minStr)} • Lance em Andamento${escHtml(compTag)}`;
+        subEl.innerHTML = `${escHtml(dispTeam(m.homeTeam))} <b>${escHtml(sb)}</b> ${escHtml(dispTeam(m.awayTeam))} • ${escHtml(minStr)} • Lance em Andamento${escHtml(compTag)}`;
         ttlEl.className = "";
         ttlEl.innerHTML = `▶ Lance em Andamento${m.compName ? ` <span class="muted" style="font-size:13px;font-weight:500">— ${escHtml(m.compName)}</span>` : ""}`;
       } else {
-        subEl.innerHTML = `${escHtml(m.homeTeam)} <b>${escHtml(m.scoreAfter)}</b> ${escHtml(m.awayTeam)} • ${escHtml(minStr)} • ${escHtml(m.archetypeLabel)}`;
+        subEl.innerHTML = `${escHtml(dispTeam(m.homeTeam))} <b>${escHtml(m.scoreAfter)}</b> ${escHtml(dispTeam(m.awayTeam))} • ${escHtml(minStr)} • ${escHtml(m.archetypeLabel)}`;
         ttlEl.className = "replay-goal-flash";
-        ttlEl.innerHTML = `⚽ GOL! ${escHtml(m.scorerName)} <span class="muted" style="font-size:13px;font-weight:500">${m.assisterName ? `— Assist.: ${escHtml(m.assisterName)}` : ""} (${escHtml(m.scoringTeamName)})</span>`;
+        ttlEl.innerHTML = `⚽ GOL! ${escHtml(m.scorerName)} <span class="muted" style="font-size:13px;font-weight:500">${m.assisterName ? `— Assist.: ${escHtml(m.assisterName)}` : ""} (${escHtml(dispTeam(m.scoringTeamName))})</span>`;
       }
     }
 
@@ -521,7 +522,7 @@
     body.innerHTML = `
       <div class="modal-hdr" style="padding-bottom:8px;margin-bottom:8px">
         <div>
-          <div id="replay-hdr-sub" class="muted" style="font-size:11.5px">${escHtml(m.homeTeam)} <b>${escHtml(scoreBefore)}</b> ${escHtml(m.awayTeam)} • ${escHtml(minStr)} • Lance em Andamento${m.compName ? ` • ${escHtml(m.compName)}` : ""}</div>
+          <div id="replay-hdr-sub" class="muted" style="font-size:11.5px">${escHtml(typeof getClubDisplayName === "function" ? getClubDisplayName(m.homeTeam) : m.homeTeam)} <b>${escHtml(scoreBefore)}</b> ${escHtml(typeof getClubDisplayName === "function" ? getClubDisplayName(m.awayTeam) : m.awayTeam)} • ${escHtml(minStr)} • Lance em Andamento${m.compName ? ` • ${escHtml(m.compName)}` : ""}</div>
           <h3 id="replay-hdr-title" style="margin:2px 0 0;font-size:18px;display:inline-block">▶ Lance em Andamento${m.compName ? ` <span class="muted" style="font-size:13px;font-weight:500">— ${escHtml(m.compName)}</span>` : ""}</h3>
         </div>
         <button class="icon-close" onclick="closeGoalReplayModal()">✕</button>

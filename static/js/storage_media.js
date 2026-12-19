@@ -345,15 +345,22 @@ function applyClubTheme(rawName, persist = false) {
   }
 }
 
+function getMediaClubList() {
+  const fromData = Array.isArray(DATA?.catalog?.all_club_names) ? DATA.catalog.all_club_names : [];
+  return Array.from(new Set(["São Paulo", ...fromData, ...Object.keys(CLUB_BRAND_CATALOG)])).sort((a, b) => a.localeCompare(b, "pt-BR"));
+}
+
 // ---------------- Helpers públicos de resolução de mídia + fallback ----------------
 function getClubDisplayName(rawName) {
   if (!rawName) return "";
+  const entry = CLUB_BRAND_CATALOG[rawName];
   const key = `club_name:${mediaSlug(rawName)}`;
   const hit = MEDIA_CACHE.assets[key];
   if (hit && hit.value && String(hit.value).trim()) return String(hit.value).trim();
-  const entry = CLUB_BRAND_CATALOG[rawName];
-  if (entry) return isOfficialDBMode() ? entry.officialName : entry.fakeName;
-  return rawName;
+  if (isOfficialDBMode()) {
+    return entry ? entry.officialName : rawName;
+  }
+  return entry ? entry.fakeName : rawName;
 }
 
 function getClubAbbr(rawName) {
@@ -1033,7 +1040,8 @@ function renderMediaCenterBody() {
   }
 
   if (MEDIA_ACTIVE_TAB === "clubs") {
-    const list = clubs.filter(c => !q || c.toLowerCase().includes(q) || getClubDisplayName(c).toLowerCase().includes(q)).slice(0, 40);
+    const allClubs = getMediaClubList();
+    const list = allClubs.filter(c => !q || c.toLowerCase().includes(q) || getClubDisplayName(c).toLowerCase().includes(q));
     return `${subTabs}
       ${renderBulkToolbar("clubs", "Importe pack de escudos (ex.: sao_paulo.png, palmeiras.png) ou ZIP/pasta com config.xml/mapping.json.")}
       <div class="between" style="margin-bottom:8px;gap:8px;padding:8px 10px;background:var(--bg-panel-deep);border:1px solid var(--border-subtle);border-radius:6px;flex-wrap:wrap">
@@ -1299,29 +1307,33 @@ function selectClubTheme(rawClubName) {
 }
 
 async function applyOfficialDBOneClick() {
+  const allClubs = getMediaClubList();
   await setMediaAsset("db_mode", "db_mode", "official");
-  for (const [rawKey, info] of Object.entries(CLUB_BRAND_CATALOG)) {
+  for (const rawKey of allClubs) {
     const slug = mediaSlug(rawKey);
-    await setMediaAsset(`club_name:${slug}`, "club_name", info.officialName);
-    if (info.officialStadium) {
+    const info = CLUB_BRAND_CATALOG[rawKey];
+    const officialNm = info ? info.officialName : rawKey;
+    await setMediaAsset(`club_name:${slug}`, "club_name", officialNm);
+    if (info && info.officialStadium) {
       await setMediaAsset(`stadium_name:${slug}`, "stadium_name", info.officialStadium);
     }
   }
   renderPreMandateHub();
   if (DATA) renderAll();
-  showToast(["DB Oficial aplicada em 1 clique! Nomes reais e estádios ativados."]);
+  showToast([`DB Oficial aplicada em 1 clique! ${allClubs.length} clubes restaurados com nomes oficiais.`]);
 }
 
 async function restoreFictionalDB() {
+  const allClubs = getMediaClubList();
   await setMediaAsset("db_mode", "db_mode", "fictional");
-  for (const rawKey of Object.keys(CLUB_BRAND_CATALOG)) {
+  for (const rawKey of allClubs) {
     const slug = mediaSlug(rawKey);
     await deleteMediaAsset(`club_name:${slug}`);
     await deleteMediaAsset(`stadium_name:${slug}`);
   }
   renderPreMandateHub();
   if (DATA) renderAll();
-  showToast(["Nomes fictícios padrão restaurados!"]);
+  showToast([`Nomes fictícios padrão restaurados (${allClubs.length} clubes)!`]);
 }
 
 async function fetchClubFromWikipedia(clubName, mode = "club", silent = false) {

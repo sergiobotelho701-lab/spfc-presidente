@@ -5969,17 +5969,17 @@ function openProbsModal() {
   const body = document.getElementById("probs-modal-body");
   body.innerHTML = `
     <div class="between" style="margin-bottom:10px">
-      <div><h3 style="margin:0">Probabilidades do Próximo Jogo</h3><div class="muted">${nxt ? `${esc(nxt.comp_name)} • vs ${esc(nxt.opp)}` : "Panorama do Elenco"} • Precisão da Análise: <b>${esc(iv.analysis_quality)} (±${iv.margin_error})</b></div></div>
+      <div><h3 style="margin:0">Probabilidades do Próximo Jogo</h3><div class="muted">${nxt ? `${esc(nxt.comp_name)} • vs ${esc(getClubDisplayName(nxt.opp))}` : "Panorama do Elenco"} • Precisão da Análise: <b>${esc(iv.analysis_quality)} (±${iv.margin_error})</b></div></div>
       <button class="fm-btn sm" onclick="document.getElementById('modal-probs').classList.remove('show')">×</button>
     </div>
     <div class="fm-grid-3" style="margin-bottom:12px">
-      <div class="budget-row" style="margin:0;text-align:center"><div class="muted">Vitória SPFC</div><b class="num" style="font-size:18px;color:var(--green)">${iv.win_band[0]}–${iv.win_band[1]}%</b></div>
+      <div class="budget-row" style="margin:0;text-align:center"><div class="muted">Vitória ${esc(getClubDisplayName("São Paulo"))}</div><b class="num" style="font-size:18px;color:var(--green)">${iv.win_band[0]}–${iv.win_band[1]}%</b></div>
       <div class="budget-row" style="margin:0;text-align:center"><div class="muted">Empate</div><b class="num" style="font-size:18px;color:var(--amber)">${iv.draw_band[0]}–${iv.draw_band[1]}%</b></div>
       <div class="budget-row" style="margin:0;text-align:center"><div class="muted">Derrota</div><b class="num" style="font-size:18px;color:#ff8a90">${iv.loss_band[0]}–${iv.loss_band[1]}%</b></div>
     </div>
     <div class="between" style="padding:8px 10px;background:rgba(255,255,255,0.03);border-radius:6px;margin-bottom:10px;font-size:12.5px">
-      <span>Força Estimada <b>São Paulo</b>: <b class="num">${iv.spfc_range[0]}–${iv.spfc_range[1]}</b></span>
-      <span>Força Estimada <b>${esc(nxt ? nxt.opp : "Adversário")}</b>: <b class="num">${iv.opp_range[0]}–${iv.opp_range[1]}</b></span>
+      <span>Força Estimada <b>${esc(getClubDisplayName("São Paulo"))}</b>: <b class="num">${iv.spfc_range[0]}–${iv.spfc_range[1]}</b></span>
+      <span>Força Estimada <b>${esc(nxt ? getClubDisplayName(nxt.opp) : "Adversário")}</b>: <b class="num">${iv.opp_range[0]}–${iv.opp_range[1]}</b></span>
     </div>
     <div class="fm-panel" style="margin:0">
       <div class="fm-panel-body tight">
